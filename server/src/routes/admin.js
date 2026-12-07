@@ -119,7 +119,6 @@ router.get('/drive/callback', asyncHandler(async (req, res) => {
 router.use(requireAuth, requireAdmin);
 router.get('/drive/status', asyncHandler(async (_, res) => {
   const connection = await getDriveConnection();
-  res.setHeader('Cache-Control', 'no-store');
   res.json({
     connected: Boolean(connection),
     email: connection?.email || null,
@@ -153,7 +152,6 @@ router.delete('/drive', asyncHandler(async (_, res) => {
   res.json({ ok: true });
 }));
 router.get('/videos', asyncHandler(async (_, res) => {
-  res.setHeader('Cache-Control', 'no-store');
   res.json(await Video.find().populate('courseId', 'courseName parts').sort({ createdAt: -1 }));
 }));
 router.post('/videos/uploads', asyncHandler(async (req, res) => {

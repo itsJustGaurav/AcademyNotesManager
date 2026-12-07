@@ -230,29 +230,18 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     }
   };
   async function loadVideoAdminData() {
-    const freshRequest = {
-      params: { _fresh: Date.now() },
-      headers: { "Cache-Control": "no-cache", Pragma: "no-cache" },
-    };
-    const [videoResult, driveResult] = await Promise.allSettled([
-      api.get("/api/admin/videos", freshRequest),
-      api.get("/api/admin/drive/status", freshRequest),
-    ]);
-    let loaded = true;
-    if (videoResult.status === "fulfilled") {
-      setAdminVideos(videoResult.value.data);
-    } else {
-      loaded = false;
-      setMsg(videoResult.reason.response?.data?.message || "वीडियो सूची लोड नहीं हो सकी");
+    try {
+      const [videoResponse, driveResponse] = await Promise.all([
+        api.get("/api/admin/videos"),
+        api.get("/api/admin/drive/status"),
+      ]);
+      setAdminVideos(videoResponse.data);
+      setDriveStatus(driveResponse.data);
+      return true;
+    } catch (e) {
+      setMsg(e.response?.data?.message || "वीडियो सेटिंग लोड नहीं हो सकी");
+      return false;
     }
-    if (driveResult.status === "fulfilled") {
-      setDriveStatus(driveResult.value.data);
-    } else {
-      loaded = false;
-      setDriveStatus(null);
-      setMsg(driveResult.reason.response?.data?.message || "Google Drive की स्थिति लोड नहीं हो सकी");
-    }
-    return loaded;
   }
   async function refreshAdminData() {
     if (refreshingAdminData) return;
