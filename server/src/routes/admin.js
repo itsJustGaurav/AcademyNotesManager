@@ -43,6 +43,16 @@ const videoChunkRateLimit = rateLimit({
   }),
 });
 
+function sendFreshJson(res, data) {
+  res.set({
+    'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+    Pragma: 'no-cache',
+    Expires: '0',
+    'Content-Type': 'application/json; charset=utf-8',
+  });
+  return res.status(200).end(JSON.stringify(data));
+}
+
 async function saveCompletedVideo(upload, file, res) {
   if (!file?.id) throw new Error('Google Drive completed the upload without returning a file ID');
   const video = await Video.create({
@@ -119,8 +129,7 @@ router.get('/drive/callback', asyncHandler(async (req, res) => {
 router.use(requireAuth, requireAdmin);
 router.get('/drive/status', asyncHandler(async (_, res) => {
   const connection = await getDriveConnection();
-  res.setHeader('Cache-Control', 'no-store');
-  res.json({
+  return sendFreshJson(res, {
     connected: Boolean(connection),
     email: connection?.email || null,
     configured: Boolean(
@@ -153,8 +162,8 @@ router.delete('/drive', asyncHandler(async (_, res) => {
   res.json({ ok: true });
 }));
 router.get('/videos', asyncHandler(async (_, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  res.json(await Video.find().populate('courseId', 'courseName parts').sort({ createdAt: -1 }));
+  const videos = await Video.find().populate('courseId', 'courseName parts').sort({ createdAt: -1 });
+  return sendFreshJson(res, videos);
 }));
 router.post('/videos/uploads', asyncHandler(async (req, res) => {
   const { title, courseId, coursePartId, originalName, mimeType, size } = req.body;
