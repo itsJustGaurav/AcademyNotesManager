@@ -6,7 +6,6 @@ import rateLimit from 'express-rate-limit';
 import authRoutes from './routes/auth.js';
 import adminRoutes from './routes/admin.js';
 import notesRoutes from './routes/notes.js';
-import videosRoutes from './routes/videos.js';
 import courseRoutes from './routes/courses.js';
 import announcementRoutes from './routes/announcements.js';
 import dashboardRoutes from './routes/dashboard.js';
@@ -68,7 +67,7 @@ const corsOptions = {
     return callback(error);
   },
   methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Upload-Offset', 'Range'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true,
 };
 
@@ -77,17 +76,11 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use('/api/dashboard', dashboardRoutes);
-app.use(rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 300,
-  skip: (req) => req.method === 'PUT' &&
-    /^\/api\/admin\/videos\/uploads\/[^/]+$/.test(req.path),
-}));
+app.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 300 }));
 app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/notes', notesRoutes);
-app.use('/api/videos', videosRoutes);
 app.use('/api/courses', courseRoutes);
 app.use('/api/announcements', announcementRoutes);
 app.use('/api', (_, res) => res.status(404).json({ message: 'API endpoint not found' }));

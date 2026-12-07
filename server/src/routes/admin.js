@@ -1,280 +1,20 @@
-import express, { Router } from 'express';
+import { Router } from 'express';
 import multer from 'multer';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
-import rateLimit from 'express-rate-limit';
 import User from '../models/User.js';
 import Course from '../models/Course.js';
 import Note from '../models/Note.js';
-import Video from '../models/Video.js';
-import DriveConnection from '../models/DriveConnection.js';
-import DriveOAuthState from '../models/DriveOAuthState.js';
-import DriveUpload from '../models/DriveUpload.js';
 import Session from '../models/Session.js';
 import Announcement from '../models/Announcement.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { deletePdf, storePdf } from '../storage/pdfStorage.js';
-import {
-  createDriveOAuthClient,
-  createDriveResumableUpload,
-  decryptDriveSecret,
-  deleteDriveFile,
-  encryptDriveSecret,
-  getDriveConnection,
-  getDriveUserEmail,
-  MAX_DRIVE_VIDEO_BYTES,
-  DRIVE_CHUNK_BYTES,
-  queryDriveUpload,
-  sendDriveUploadChunk,
-} from '../storage/driveStorage.js';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits:{ fileSize: 25*1024*1024 }, fileFilter: (_,f,cb) => cb(null, f.mimetype === 'application/pdf' && path.extname(f.originalname).toLowerCase()==='.pdf') });
-const videoChunk = express.raw({ type: 'application/octet-stream', limit: DRIVE_CHUNK_BYTES });
-const videoChunkRateLimit = rateLimit({
-  windowMs: 60 * 1000,
-  limit: 600,
-  keyGenerator: (req) => req.user._id.toString(),
-  handler: (_, res) => res.status(429).json({
-    message: 'Video upload is temporarily rate limited',
-    retryAfterSeconds: 60,
-  }),
-});
-
-async function saveCompletedVideo(upload, file, res) {
-  if (!file?.id) throw new Error('Google Drive completed the upload without returning a file ID');
-  const video = await Video.create({
-    title: upload.title,
-    courseId: upload.courseId,
-    coursePartId: upload.coursePartId,
-    driveFileId: file.id,
-    originalName: upload.originalName,
-    mimeType: upload.mimeType,
-    size: Number(file.size) || upload.totalBytes,
-    uploadedBy: upload.userId,
-  });
-  await upload.deleteOne();
-  return res.json({ complete: true, video });
-}
-
-async function findOwnedVideoUpload(req, res) {
-  if (!mongoose.isValidObjectId(req.params.uploadId)) {
-    res.status(404).json({ message: 'Video upload not found' });
-    return null;
-  }
-  const uploadRecord = await DriveUpload.findOne({
-    _id: req.params.uploadId,
-    userId: req.user._id,
-    expiresAt: { $gt: new Date() },
-  });
-  if (!uploadRecord) {
-    res.status(404).json({ message: 'Video upload not found or expired' });
-    return null;
-  }
-  return uploadRecord;
-}
-
-router.get('/drive/callback', asyncHandler(async (req, res) => {
-  const frontendUrl = (process.env.CLIENT_URL || process.env.CLIENT_ORIGIN || '').trim().replace(/\/+$/, '');
-  const finish = (result) => res.redirect(303, `${frontendUrl}/?drive=${result}`);
-  const state = typeof req.query.state === 'string' ? req.query.state : '';
-  if (!state || state.length > 200) return res.status(400).send('Invalid Google Drive connection state');
-  const stateHash = crypto.createHash('sha256').update(state).digest('hex');
-  const savedState = await DriveOAuthState.findOneAndDelete({
-    stateHash,
-    expiresAt: { $gt: new Date() },
-  });
-  if (!savedState) return res.status(400).send('Google Drive connection request expired. Please try again.');
-  const adminUser = await User.findById(savedState.userId);
-  if (!adminUser || adminUser.role !== 'admin' || adminUser.status === 'blocked') {
-    return res.status(403).send('The administrator account is no longer active');
-  }
-  if (req.query.error) return finish('error');
-  if (typeof req.query.code !== 'string') return finish('error');
-
-  const oauthClient = createDriveOAuthClient();
-  const { tokens } = await oauthClient.getToken(req.query.code);
-  oauthClient.setCredentials(tokens);
-  const accessToken = tokens.access_token || (await oauthClient.getAccessToken()).token;
-  if (!accessToken) throw new Error('Google did not provide an access token');
-  const email = await getDriveUserEmail(accessToken);
-  const existing = await getDriveConnection();
-  let encryptedRefreshToken = existing?.email.toLowerCase() === email.toLowerCase()
-    ? existing.encryptedRefreshToken
-    : null;
-  if (tokens.refresh_token) encryptedRefreshToken = encryptDriveSecret(tokens.refresh_token);
-  if (!encryptedRefreshToken) {
-    throw new Error('Google did not provide a refresh token. Disconnect the app in Google Account permissions, then connect again.');
-  }
-  await DriveConnection.findOneAndUpdate(
-    { key: 'primary' },
-    { $set: { email, encryptedRefreshToken } },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
-  );
-  finish('connected');
-}));
-
 router.use(requireAuth, requireAdmin);
-router.get('/drive/status', asyncHandler(async (_, res) => {
-  const connection = await getDriveConnection();
-  res.json({
-    connected: Boolean(connection),
-    email: connection?.email || null,
-    configured: Boolean(
-      process.env.GOOGLE_DRIVE_CLIENT_ID &&
-      process.env.GOOGLE_DRIVE_CLIENT_SECRET &&
-      process.env.GOOGLE_DRIVE_REDIRECT_URI &&
-      process.env.GOOGLE_DRIVE_TOKEN_KEY
-    ),
-  });
-}));
-router.post('/drive/connect', asyncHandler(async (req, res) => {
-  const oauthClient = createDriveOAuthClient();
-  encryptDriveSecret('configuration-check');
-  const state = crypto.randomBytes(32).toString('base64url');
-  await DriveOAuthState.create({
-    stateHash: crypto.createHash('sha256').update(state).digest('hex'),
-    userId: req.user._id,
-    expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-  });
-  const authorizationUrl = oauthClient.generateAuthUrl({
-    access_type: 'offline',
-    prompt: 'consent',
-    scope: ['openid', 'email', 'https://www.googleapis.com/auth/drive.file'],
-    state,
-  });
-  res.json({ authorizationUrl });
-}));
-router.delete('/drive', asyncHandler(async (_, res) => {
-  await DriveConnection.deleteOne({ key: 'primary' });
-  res.json({ ok: true });
-}));
-router.get('/videos', asyncHandler(async (_, res) => {
-  res.json(await Video.find().populate('courseId', 'courseName parts').sort({ createdAt: -1 }));
-}));
-router.post('/videos/uploads', asyncHandler(async (req, res) => {
-  const { title, courseId, coursePartId, originalName, mimeType, size } = req.body;
-  const cleanTitle = typeof title === 'string' ? title.trim() : '';
-  const cleanName = typeof originalName === 'string'
-    ? path.basename(originalName.replaceAll('\\', '/')).trim()
-    : '';
-  const byteCount = Number(size);
-  if (!cleanTitle || cleanTitle.length > 120 || !cleanName || cleanName.length > 255 ||
-      typeof mimeType !== 'string' || !mimeType.startsWith('video/') ||
-      !Number.isSafeInteger(byteCount) || byteCount <= 0 || byteCount > MAX_DRIVE_VIDEO_BYTES) {
-    return res.status(400).json({ message: 'A title, video file, and valid video size are required' });
-  }
-  if (!mongoose.isValidObjectId(courseId)) return res.status(400).json({ message: 'Valid course required' });
-  const course = await Course.findById(courseId);
-  if (!course) return res.status(400).json({ message: 'Valid course required' });
-  let coursePart = null;
-  if (coursePartId) {
-    coursePart = course.parts.id(coursePartId);
-    if (!coursePart) return res.status(400).json({ message: 'Invalid course part' });
-  }
-  const connection = await getDriveConnection();
-  if (!connection) return res.status(409).json({ message: 'Connect Google Drive before uploading videos' });
-  const uploadUrl = await createDriveResumableUpload(connection, {
-    filename: cleanName,
-    mimeType,
-    size: byteCount,
-  });
-  const uploadRecord = await DriveUpload.create({
-    userId: req.user._id,
-    title: cleanTitle,
-    courseId: course._id,
-    coursePartId: coursePart?._id || null,
-    originalName: cleanName,
-    mimeType,
-    totalBytes: byteCount,
-    encryptedUploadUrl: encryptDriveSecret(uploadUrl),
-    expiresAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000),
-  });
-  res.status(201).json({
-    uploadId: uploadRecord._id,
-    uploadedBytes: 0,
-    chunkBytes: DRIVE_CHUNK_BYTES,
-  });
-}));
-router.get('/videos/uploads/:uploadId', asyncHandler(async (req, res) => {
-  const uploadRecord = await findOwnedVideoUpload(req, res);
-  if (!uploadRecord) return;
-  const connection = await getDriveConnection();
-  if (!connection) return res.status(409).json({ message: 'Google Drive is disconnected' });
-  const uploadUrl = decryptDriveSecret(uploadRecord.encryptedUploadUrl);
-  const status = await queryDriveUpload(connection, uploadUrl, uploadRecord.totalBytes);
-  if (status.complete) return saveCompletedVideo(uploadRecord, status.file, res);
-  uploadRecord.uploadedBytes = status.uploadedBytes;
-  await uploadRecord.save();
-  res.json({
-    uploadId: uploadRecord._id,
-    uploadedBytes: uploadRecord.uploadedBytes,
-    totalBytes: uploadRecord.totalBytes,
-    originalName: uploadRecord.originalName,
-    title: uploadRecord.title,
-    courseId: uploadRecord.courseId,
-    coursePartId: uploadRecord.coursePartId,
-  });
-}));
-router.put('/videos/uploads/:uploadId', videoChunkRateLimit, videoChunk, asyncHandler(async (req, res) => {
-  const uploadRecord = await findOwnedVideoUpload(req, res);
-  if (!uploadRecord) return;
-  const chunk = req.body;
-  const start = Number(req.get('X-Upload-Offset'));
-  if (!Buffer.isBuffer(chunk) || !chunk.length || chunk.length > DRIVE_CHUNK_BYTES ||
-      !Number.isSafeInteger(start) || start < 0 || start + chunk.length > uploadRecord.totalBytes ||
-      (start + chunk.length < uploadRecord.totalBytes && chunk.length % (256 * 1024) !== 0)) {
-    return res.status(400).json({ message: 'Invalid video upload chunk' });
-  }
-  const connection = await getDriveConnection();
-  if (!connection) return res.status(409).json({ message: 'Google Drive is disconnected' });
-  const uploadUrl = decryptDriveSecret(uploadRecord.encryptedUploadUrl);
-  if (uploadRecord.uploadedBytes !== start) {
-    return res.status(409).json({
-      message: 'Upload position changed; check the current upload position',
-      uploadedBytes: uploadRecord.uploadedBytes,
-    });
-  }
-  const status = await sendDriveUploadChunk(connection, uploadUrl, chunk, start, uploadRecord.totalBytes);
-  if (status.complete) return saveCompletedVideo(uploadRecord, status.file, res);
-  uploadRecord.uploadedBytes = status.uploadedBytes;
-  await uploadRecord.save();
-  res.json({
-    complete: false,
-    uploadedBytes: uploadRecord.uploadedBytes,
-    totalBytes: uploadRecord.totalBytes,
-  });
-}));
-router.delete('/videos/uploads/:uploadId', asyncHandler(async (req, res) => {
-  const uploadRecord = await findOwnedVideoUpload(req, res);
-  if (!uploadRecord) return;
-  await uploadRecord.deleteOne();
-  res.json({ ok: true });
-}));
-router.post('/videos/:id/unpublish', asyncHandler(async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Video not found' });
-  const video = await Video.findByIdAndUpdate(req.params.id, { isPublished: false }, { new: true });
-  if (!video) return res.status(404).json({ message: 'Video not found' });
-  res.json(video);
-}));
-router.post('/videos/:id/publish', asyncHandler(async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Video not found' });
-  const video = await Video.findByIdAndUpdate(req.params.id, { isPublished: true }, { new: true });
-  if (!video) return res.status(404).json({ message: 'Video not found' });
-  res.json(video);
-}));
-router.delete('/videos/:id', asyncHandler(async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: 'Video not found' });
-  const video = await Video.findById(req.params.id);
-  if (!video) return res.status(404).json({ message: 'Video not found' });
-  const connection = await getDriveConnection();
-  if (!connection) return res.status(409).json({ message: 'Reconnect Google Drive before deleting this video' });
-  await deleteDriveFile(connection, video.driveFileId);
-  await video.deleteOne();
-  res.json({ ok: true });
-}));
 router.get('/students', asyncHandler(async (_,res) => res.json(await User.find({ role:'student' }).populate('selectedCourse','courseName parts').sort({createdAt:-1}))));
 router.get('/announcements', asyncHandler(async (_,res) => res.json(await Announcement.find().populate('courseId','courseName').sort({createdAt:-1}))));
 router.post('/announcements', asyncHandler(async (req,res) => {
@@ -498,20 +238,19 @@ router.delete('/courses/:id/parts/:partId', asyncHandler(async(req,res)=>{
   if(!course)return res.status(404).json({message:'Course not found'});
   const part=course.parts.id(req.params.partId);
   if(!part)return res.status(404).json({message:'Course part not found'});
-  const [students,notes,videos]=await Promise.all([
-    User.countDocuments({$or:[{selectedCoursePart:part._id},{selectedCourseParts:part._id}]}),
-    Note.countDocuments({coursePartId:part._id}),
-    Video.countDocuments({coursePartId:part._id})
+  const [students,notes]=await Promise.all([
+    User.countDocuments({selectedCoursePart:part._id}),
+    Note.countDocuments({coursePartId:part._id})
   ]);
-  if(students||notes||videos)return res.status(409).json({message:`Part cannot be deleted: ${students} student(s), ${notes} note(s), and ${videos} video(s) linked.`});
+  if(students||notes)return res.status(409).json({message:`Part cannot be deleted: ${students} student(s) and ${notes} note(s) linked.`});
   course.parts.pull(part._id);
   await course.save();
   res.json(course);
 }));
 router.delete('/courses/:id',asyncHandler(async(req,res)=>{
   const course=await Course.findById(req.params.id);if(!course)return res.status(404).json({message:'Course not found'});
-  const [students,notes,videos]=await Promise.all([User.countDocuments({selectedCourse:course._id}),Note.countDocuments({courseId:course._id}),Video.countDocuments({courseId:course._id})]);
-  if(students||notes||videos)return res.status(409).json({message:`Course cannot be deleted: ${students} student(s), ${notes} note(s), and ${videos} video(s) linked. Reassign/remove these first.`});
+  const [students,notes]=await Promise.all([User.countDocuments({selectedCourse:course._id}),Note.countDocuments({courseId:course._id})]);
+  if(students||notes)return res.status(409).json({message:`Course cannot be deleted: ${students} student(s) and ${notes} note(s) linked. Reassign/remove these first.`});
   await course.deleteOne();res.json({ok:true});
 }));
 router.post('/notes', upload.single('pdf'), asyncHandler(async (req,res) => {

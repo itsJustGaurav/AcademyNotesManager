@@ -4,9 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate, Link } from "react-router-dom";
 import { api } from "./api.js";
 
 const SecureViewer = lazy(() => import("./components/SecureViewer.jsx"));
-const VideoViewer = lazy(() => import("./components/VideoViewer.jsx"));
 const MAX_PDF_SIZE = 25 * 1024 * 1024;
-const MAX_VIDEO_SIZE = 5 * 1024 * 1024 * 1024 * 1024;
 
 function getSavedTheme() {
   const savedTheme =
@@ -149,15 +147,12 @@ function Login({ setUser, theme, onToggleTheme, sessionNotice, clearSessionNotic
 }
 function Dashboard({ user, setUser, theme, onToggleTheme }) {
   const [notes, setNotes] = useState([]);
-  const [videos, setVideos] = useState([]);
-  const [adminVideos, setAdminVideos] = useState([]);
   const [courses, setCourses] = useState([]);
   const [students, setStudents] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [msg, setMsg] = useState("");
   const [refreshingAdminData, setRefreshingAdminData] = useState(false);
   const [activeNote, setActiveNote] = useState(null);
-  const [activeVideo, setActiveVideo] = useState(null);
   const [section, setSection] = useState("overview");
   const [studentCourse, setStudentCourse] = useState("");
   const [courseName, setCourseName] = useState("");
@@ -170,16 +165,6 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
   const [announcementMessage, setAnnouncementMessage] = useState("");
   const [courseId, setCourseId] = useState("");
   const [pdf, setPdf] = useState(null);
-  const [videoFile, setVideoFile] = useState(null);
-  const [videoTitle, setVideoTitle] = useState("");
-  const [videoCourseId, setVideoCourseId] = useState("");
-  const [videoCoursePartId, setVideoCoursePartId] = useState("");
-  const [driveStatus, setDriveStatus] = useState(null);
-  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
-  const [videoUploadProgress, setVideoUploadProgress] = useState(0);
-  const [resumeVideoUploadId, setResumeVideoUploadId] = useState(
-    () => localStorage.getItem("academyDriveVideoUploadId") || "",
-  );
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState("");
   const [isDraggingPdf, setIsDraggingPdf] = useState(false);
   const [isUploadingNote, setIsUploadingNote] = useState(false);
@@ -217,7 +202,6 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     try {
       const { data } = await api.get("/api/dashboard");
       setNotes(data.notes);
-      setVideos(data.videos || []);
       setAnnouncements(data.announcements);
       if (user.role === "admin") {
         setStudents(data.students);
@@ -229,29 +213,12 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
       return false;
     }
   };
-  async function loadVideoAdminData() {
-    try {
-      const [videoResponse, driveResponse] = await Promise.all([
-        api.get("/api/admin/videos"),
-        api.get("/api/admin/drive/status"),
-      ]);
-      setAdminVideos(videoResponse.data);
-      setDriveStatus(driveResponse.data);
-      return true;
-    } catch (e) {
-      setMsg(e.response?.data?.message || "वीडियो सेटिंग लोड नहीं हो सकी");
-      return false;
-    }
-  }
   async function refreshAdminData() {
     if (refreshingAdminData) return;
     setRefreshingAdminData(true);
     setMsg("");
     try {
-      if (await loadDashboardData()) {
-        const videoDataLoaded = user.role !== "admin" || await loadVideoAdminData();
-        if (videoDataLoaded) setMsg("Admin panel refreshed successfully");
-      }
+      if (await loadDashboardData()) setMsg("Admin panel refreshed successfully");
     } finally {
       setRefreshingAdminData(false);
     }
@@ -259,18 +226,6 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
   useEffect(() => {
     if (user.status === "approved") loadDashboardData();
   }, [user]);
-  useEffect(() => {
-    if (user.role === "admin" && user.status === "approved") loadVideoAdminData();
-  }, [user.role, user.status]);
-  useEffect(() => {
-    const result = new URLSearchParams(window.location.search).get("drive");
-    if (!result) return;
-    setMsg(result === "connected"
-      ? "Google Drive जुड़ गया है।"
-      : "Google Drive नहीं जुड़ सका। फिर से कोशिश करें।");
-    window.history.replaceState({}, "", window.location.pathname);
-    if (result === "connected") loadVideoAdminData();
-  }, []);
   useEffect(() => {
     if (user.status !== "approved") return undefined;
 
@@ -437,188 +392,6 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     setPdf(file);
     setMsg("");
   }
-  function chooseVideo(file) {
-    if (!file) return;
-    if (!file.type.startsWith("video/")) {
-      setVideoFile(null);
-      setMsg("कृपया वीडियो फ़ाइल चुनें");
-      return;
-    }
-    if (file.size <= 0 || file.size > MAX_VIDEO_SIZE) {
-      setVideoFile(null);
-      setMsg("वीडियो फ़ाइल का आकार मान्य नहीं है");
-      return;
-    }
-    setVideoFile(file);
-    setMsg("");
-  }
-  async function connectDrive() {
-    try {
-      const { data } = await api.post("/api/admin/drive/connect");
-      window.location.assign(data.authorizationUrl);
-    } catch (e) {
-      setMsg(e.response?.data?.message || "Google Drive कनेक्शन शुरू नहीं हो सका");
-    }
-  }
-  async function disconnectDrive() {
-    if (!confirm("Google Drive कनेक्शन हटाएँ? इससे Drive में मौजूद वीडियो डिलीट नहीं होंगे, लेकिन वे चलना बंद कर देंगे।")) return;
-    try {
-      await api.delete("/api/admin/drive");
-      setDriveStatus((status) => ({ ...status, connected: false, email: null }));
-      setMsg("Google Drive कनेक्शन हटा दिया गया");
-    } catch (e) {
-      setMsg(e.response?.data?.message || "Google Drive कनेक्शन नहीं हट सका");
-    }
-  }
-  async function uploadVideo(e) {
-    e.preventDefault();
-    if (isUploadingVideo || !videoFile ||
-        (!resumeVideoUploadId && (!videoTitle.trim() || !videoCourseId))) return;
-    setIsUploadingVideo(true);
-    setVideoUploadProgress(0);
-    let uploadId = resumeVideoUploadId;
-    try {
-      let uploadStatus = null;
-      if (uploadId) {
-        try {
-          uploadStatus = (await api.get(`/api/admin/videos/uploads/${uploadId}`)).data;
-          if (uploadStatus.complete) {
-            setAdminVideos((current) => [uploadStatus.video, ...current]);
-            localStorage.removeItem("academyDriveVideoUploadId");
-            setResumeVideoUploadId("");
-            setMsg(`"${uploadStatus.video.title}" वीडियो अपलोड हो गया`);
-            setVideoFile(null);
-            return;
-          }
-          if (uploadStatus.originalName !== videoFile.name || uploadStatus.totalBytes !== videoFile.size) {
-            throw new Error("जारी रखने के लिए वही वीडियो फ़ाइल चुनें जो पहले चुनी थी");
-          }
-        } catch (error) {
-          if (error.response?.status === 404) {
-            uploadId = "";
-            localStorage.removeItem("academyDriveVideoUploadId");
-            setResumeVideoUploadId("");
-          } else {
-            throw error;
-          }
-        }
-      }
-      if (!uploadId) {
-        const { data } = await api.post("/api/admin/videos/uploads", {
-          title: videoTitle.trim(),
-          courseId: videoCourseId,
-          coursePartId: videoCoursePartId,
-          originalName: videoFile.name,
-          mimeType: videoFile.type,
-          size: videoFile.size,
-        });
-        uploadId = data.uploadId;
-        uploadStatus = data;
-        localStorage.setItem("academyDriveVideoUploadId", uploadId);
-        setResumeVideoUploadId(uploadId);
-      }
-
-      let offset = uploadStatus?.uploadedBytes || 0;
-      let completedVideo = null;
-      let retryCount = 0;
-      while (offset < videoFile.size) {
-        const chunkSize = uploadStatus?.chunkBytes || 8 * 1024 * 1024;
-        const chunk = videoFile.slice(offset, Math.min(offset + chunkSize, videoFile.size));
-        try {
-          const response = await api.put(
-            `/api/admin/videos/uploads/${uploadId}`,
-            await chunk.arrayBuffer(),
-            {
-              headers: {
-                "Content-Type": "application/octet-stream",
-                "X-Upload-Offset": String(offset),
-              },
-            },
-          );
-          if (response.data.complete) {
-            completedVideo = response.data.video;
-            offset = videoFile.size;
-          } else {
-            if (response.data.uploadedBytes <= offset || response.data.uploadedBytes > videoFile.size) {
-              throw new Error("Google Drive से अपलोड की स्थिति सही नहीं मिली");
-            }
-            offset = response.data.uploadedBytes;
-          }
-          retryCount = 0;
-        } catch (error) {
-          if (error.response?.status === 429) {
-            if (retryCount >= 4) throw error;
-            retryCount += 1;
-            const delay = Math.min(
-              60_000,
-              Math.max(1_000, Number(error.response.data?.retryAfterSeconds || 60) * 1_000),
-            );
-            await new Promise((resolve) => window.setTimeout(resolve, delay));
-            continue;
-          }
-          if (retryCount >= 4) throw error;
-          retryCount += 1;
-          const status = (await api.get(`/api/admin/videos/uploads/${uploadId}`)).data;
-          if (status.complete) {
-            completedVideo = status.video;
-            offset = videoFile.size;
-          } else {
-            offset = status.uploadedBytes;
-          }
-        }
-        setVideoUploadProgress(Math.min(100, Math.round((offset / videoFile.size) * 100)));
-      }
-      if (completedVideo) {
-        setAdminVideos((current) => [completedVideo, ...current]);
-        setVideoTitle("");
-        setVideoCourseId("");
-        setVideoCoursePartId("");
-        setVideoFile(null);
-        localStorage.removeItem("academyDriveVideoUploadId");
-        setResumeVideoUploadId("");
-        setMsg(`"${completedVideo.title}" वीडियो अपलोड हो गया`);
-        await loadDashboardData();
-      }
-    } catch (error) {
-      setMsg(error.response?.data?.message || error.message || "वीडियो अपलोड नहीं हो सका");
-    } finally {
-      setIsUploadingVideo(false);
-    }
-  }
-  async function cancelVideoUpload() {
-    if (!resumeVideoUploadId) return;
-    try {
-      await api.delete(`/api/admin/videos/uploads/${resumeVideoUploadId}`);
-      localStorage.removeItem("academyDriveVideoUploadId");
-      setResumeVideoUploadId("");
-      setVideoUploadProgress(0);
-      setMsg("रुका हुआ वीडियो अपलोड हटाया गया");
-    } catch (e) {
-      setMsg(e.response?.data?.message || "रुका हुआ अपलोड हटाया नहीं जा सका");
-    }
-  }
-  async function toggleVideoPublished(video) {
-    try {
-      const action = video.isPublished ? "unpublish" : "publish";
-      await api.post(`/api/admin/videos/${video._id}/${action}`);
-      if (!(await loadVideoAdminData())) return;
-      await loadDashboardData();
-      setMsg(video.isPublished ? "वीडियो विद्यार्थियों से छिपा दिया गया" : "वीडियो प्रकाशित किया गया");
-    } catch (e) {
-      setMsg(e.response?.data?.message || "वीडियो की स्थिति नहीं बदली जा सकी");
-    }
-  }
-  async function removeVideo(video) {
-    if (!confirm(`"${video.title}" वीडियो को Google Drive से भी हटाएँ?`)) return;
-    try {
-      await api.delete(`/api/admin/videos/${video._id}`);
-      setAdminVideos((current) => current.filter((item) => item._id !== video._id));
-      await loadDashboardData();
-      setMsg("वीडियो और उसकी Drive फ़ाइल डिलीट कर दी गई");
-    } catch (e) {
-      setMsg(e.response?.data?.message || "वीडियो डिलीट नहीं हो सका");
-    }
-  }
   async function upload(e) {
     e.preventDefault();
     if (uploadInProgress.current || !pdf) return;
@@ -784,7 +557,6 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     ["students", "Students"],
     ["courses", "Courses"],
     ["notes", "Notes"],
-    ["videos", "Videos"],
     ["announcements", "Announcements"],
   ];
   const studentTable = (studentsToShow = filteredStudents) => (
@@ -1391,34 +1163,6 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
             </div>
           )}
         </section>
-        <section className="card">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">Your learning materials</p>
-              <h2>Videos</h2>
-            </div>
-          </div>
-          {videos.length === 0 ? (
-            <p className="empty-row">अभी आपके कोर्स के लिए कोई वीडियो नहीं है।</p>
-          ) : (
-            <div className="admin-list">
-              {videos.map((video) => (
-                <div className="admin-list-item" key={video._id}>
-                  <div>
-                    <strong>{video.title}</strong>
-                    <span className="table-secondary">
-                      {video.courseId?.courseName || "कोर्स"}
-                      {video.coursePartId
-                        ? ` · ${video.courseId?.parts?.find((part) => String(part._id) === String(video.coursePartId))?.name || "कोर्स भाग"}`
-                        : " · सभी भाग"}
-                    </span>
-                  </div>
-                  <button type="button" onClick={() => setActiveVideo(video)}>वीडियो चलाएँ</button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
         {activeNote && (
           <Suspense fallback={<p role="status">Loading document viewer…</p>}>
             <SecureViewer
@@ -1427,11 +1171,6 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
               theme={theme}
               onToggleTheme={onToggleTheme}
             />
-          </Suspense>
-        )}
-        {activeVideo && (
-          <Suspense fallback={<p role="status">वीडियो प्लेयर खुल रहा है…</p>}>
-            <VideoViewer video={activeVideo} user={user} onClose={() => setActiveVideo(null)} />
           </Suspense>
         )}
       </main>
@@ -1879,147 +1618,6 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
             </section>
           </>
         )}
-        {section === "videos" && (
-          <>
-            <section className="card">
-              <div className="section-heading">
-                <div>
-                  <p className="eyebrow">निजी Google Drive स्टोरेज</p>
-                  <h2>Google Drive कनेक्शन</h2>
-                </div>
-              </div>
-              {driveStatus?.connected ? (
-                <div className="drive-connection-status">
-                  <p>जुड़ा हुआ खाता: <strong>{driveStatus.email}</strong></p>
-                  <button type="button" className="button-secondary" onClick={disconnectDrive}>Drive डिस्कनेक्ट करें</button>
-                </div>
-              ) : (
-                <div className="drive-connection-status">
-                  <p>{driveStatus?.configured
-                    ? "वीडियो निजी Google Drive में रखे जाएँगे।"
-                    : "पहले सर्वर की निजी environment settings में Google Drive OAuth की जानकारी भरें।"}</p>
-                  <button type="button" onClick={connectDrive} disabled={!driveStatus?.configured}>
-                    Google Drive जोड़ें
-                  </button>
-                </div>
-              )}
-              <p className="small">Drive की फ़ाइलें सार्वजनिक लिंक से साझा नहीं होंगी। विद्यार्थी की अनुमति जाँचकर सर्वर वीडियो चलाएगा।</p>
-            </section>
-            <section className="card">
-              <div className="section-heading">
-                <div>
-                  <p className="eyebrow">कोर्स की सामग्री</p>
-                  <h2>Google Drive पर वीडियो अपलोड करें</h2>
-                </div>
-              </div>
-              {!driveStatus?.connected ? (
-                <p className="empty-row">वीडियो अपलोड करने से पहले Google Drive जोड़ें।</p>
-              ) : (
-                <form className="admin-form" onSubmit={uploadVideo}>
-                  <input
-                    placeholder="वीडियो का शीर्षक"
-                    value={videoTitle}
-                    onChange={(e) => setVideoTitle(e.target.value)}
-                    maxLength={120}
-                    required={!resumeVideoUploadId}
-                    disabled={isUploadingVideo}
-                  />
-                  <select
-                    value={videoCourseId}
-                    onChange={(e) => {
-                      setVideoCourseId(e.target.value);
-                      setVideoCoursePartId("");
-                    }}
-                    required={!resumeVideoUploadId}
-                    disabled={isUploadingVideo}
-                  >
-                    <option value="">कोर्स चुनें</option>
-                    {courses.map((course) => <option value={course._id} key={course._id}>{course.courseName}</option>)}
-                  </select>
-                  <select
-                    value={videoCoursePartId}
-                    onChange={(e) => setVideoCoursePartId(e.target.value)}
-                    required={!resumeVideoUploadId && courseHasParts(videoCourseId)}
-                    disabled={!videoCourseId || isUploadingVideo}
-                  >
-                    <option value="">{courseHasParts(videoCourseId) ? "कोर्स भाग चुनें" : "सभी भाग"}</option>
-                    {courseParts(videoCourseId).map((part) => <option key={part._id} value={part._id}>{part.name}</option>)}
-                  </select>
-                  <label className="file-input-label">
-                    वीडियो फ़ाइल
-                    <input
-                      type="file"
-                      accept="video/*"
-                      onChange={(e) => chooseVideo(e.target.files?.[0])}
-                      required={!resumeVideoUploadId}
-                      disabled={isUploadingVideo}
-                    />
-                  </label>
-                  {videoFile && (
-                    <p className="small">
-                      {videoFile.name} · {(videoFile.size / (1024 * 1024)).toFixed(1)} MB
-                    </p>
-                  )}
-                  {resumeVideoUploadId && (
-                    <p className="small">
-                      पिछला अपलोड मौजूद है। जारी रखने के लिए वही फ़ाइल चुनें।
-                      <button type="button" className="button-secondary" onClick={cancelVideoUpload} disabled={isUploadingVideo}>रुका अपलोड हटाएँ</button>
-                    </p>
-                  )}
-                  {isUploadingVideo && (
-                    <div className="upload-progress" role="status">
-                      <div className="upload-progress-copy">
-                        <span>Google Drive पर अपलोड हो रहा है…</span>
-                        <span>{videoUploadProgress}%</span>
-                      </div>
-                      <progress max="100" value={videoUploadProgress}>{videoUploadProgress}%</progress>
-                    </div>
-                  )}
-                  <p className="small">फ़ाइल छोटे हिस्सों में भेजी जाती है। इंटरनेट रुकने पर वही फ़ाइल चुनकर अपलोड जारी रखें।</p>
-                  <button
-                    type="submit"
-                    disabled={!videoFile ||
-                      (!resumeVideoUploadId && (!videoTitle.trim() || !videoCourseId ||
-                        (courseHasParts(videoCourseId) && !videoCoursePartId))) || isUploadingVideo}
-                  >
-                    {isUploadingVideo ? "अपलोड हो रहा है…" : resumeVideoUploadId ? "अपलोड जारी रखें" : "वीडियो अपलोड करें"}
-                  </button>
-                </form>
-              )}
-            </section>
-            <section className="card">
-              <div className="section-heading">
-                <div>
-                  <p className="eyebrow">सभी अपलोड किए गए वीडियो</p>
-                  <h2>वीडियो प्रबंधन</h2>
-                </div>
-              </div>
-              {adminVideos.length === 0 ? (
-                <p className="empty-row">अभी कोई वीडियो अपलोड नहीं किया गया है।</p>
-              ) : (
-                <div className="admin-list">
-                  {adminVideos.map((video) => (
-                    <div className="admin-list-item" key={video._id}>
-                      <div>
-                        <strong>{video.title}</strong>
-                        <span className="table-secondary">
-                          {video.courseId?.courseName || "कोर्स"} · {(video.size / (1024 * 1024)).toFixed(1)} MB · {video.isPublished ? "प्रकाशित" : "छिपा हुआ"}
-                        </span>
-                      </div>
-                      <div className="table-actions">
-                        {video.isPublished && <button type="button" onClick={() => setActiveVideo(video)}>चलाएँ</button>}
-                        <button type="button" className="button-secondary" onClick={() => toggleVideoPublished(video)}>
-                          {video.isPublished ? "छिपाएँ" : "प्रकाशित करें"}
-                        </button>
-                        <button type="button" className="danger" onClick={() => removeVideo(video)}>डिलीट</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          </>
-        )}
         {section === "announcements" && (
           <>
             <section className="card">
@@ -2050,11 +1648,6 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
               theme={theme}
               onToggleTheme={onToggleTheme}
             />
-          </Suspense>
-        )}
-        {activeVideo && (
-          <Suspense fallback={<p role="status">वीडियो प्लेयर खुल रहा है…</p>}>
-            <VideoViewer video={activeVideo} user={user} onClose={() => setActiveVideo(null)} />
           </Suspense>
         )}
       </div>
