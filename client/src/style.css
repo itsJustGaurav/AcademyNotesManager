@@ -782,6 +782,87 @@ form {
   gap: 5px;
 }
 
+.drive-connection-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.video-viewer-backdrop {
+  position: fixed;
+  z-index: 1200;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 24px;
+  background: rgb(15 23 42 / 82%);
+}
+
+.video-viewer {
+  width: min(100%, 1100px);
+  max-height: 100%;
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--brand-border);
+  border-radius: 16px;
+  color: var(--brand-ink);
+  background: var(--brand-surface);
+}
+
+.video-viewer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.video-player-wrap {
+  position: relative;
+  overflow: hidden;
+  background: #000;
+}
+
+.video-player-wrap video {
+  display: block;
+  width: 100%;
+  max-height: min(70vh, 760px);
+  background: #000;
+}
+
+.video-watermark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: rgb(255 255 255 / 28%);
+  font-size: clamp(12px, 2vw, 22px);
+  font-weight: 700;
+  pointer-events: none;
+  text-align: center;
+  text-shadow: 0 1px 3px #000;
+  transform: rotate(-18deg);
+  user-select: none;
+}
+
+@media (max-width: 700px) {
+  .video-viewer-backdrop {
+    padding: 10px;
+  }
+
+  .video-viewer {
+    padding: 14px;
+  }
+
+  .drive-connection-status {
+    align-items: stretch;
+  }
+}
+
 .course-list-item {
   display: grid;
   gap: 12px;
