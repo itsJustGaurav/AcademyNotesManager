@@ -36,16 +36,32 @@ function ThemeToggle({ theme, onToggle }) {
       className="button-secondary theme-toggle"
       onClick={onToggle}
       aria-pressed={theme === "dark"}
-      aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+      aria-label={
+        theme === "dark" ? "Switch to light theme" : "Switch to dark theme"
+      }
     >
       <span className="theme-toggle-icon" aria-hidden="true">
         {theme === "dark" ? (
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
             <circle cx="12" cy="12" r="4" />
             <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
           </svg>
         ) : (
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
             <path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" />
           </svg>
         )}
@@ -66,7 +82,13 @@ function deviceId() {
   return id;
 }
 
-function Login({ setUser, theme, onToggleTheme, sessionNotice, clearSessionNotice }) {
+function Login({
+  setUser,
+  theme,
+  onToggleTheme,
+  sessionNotice,
+  clearSessionNotice,
+}) {
   const [courses, setCourses] = useState([]);
   const [courseId, setCourseId] = useState("");
   const [message, setMessage] = useState("");
@@ -123,7 +145,7 @@ function Login({ setUser, theme, onToggleTheme, sessionNotice, clearSessionNotic
         <ThemeToggle theme={theme} onToggle={onToggleTheme} />
       </div>
       <h1>Welcome to Vande Digital Academy</h1>
-      <p>Google account se login karein.</p>
+      <p>Login With Your Google Account.</p>
       <label>Course (new students)</label>
       <select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
         <option value="">Select course</option>
@@ -218,7 +240,8 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     setRefreshingAdminData(true);
     setMsg("");
     try {
-      if (await loadDashboardData()) setMsg("Admin panel refreshed successfully");
+      if (await loadDashboardData())
+        setMsg("Admin panel refreshed successfully");
     } finally {
       setRefreshingAdminData(false);
     }
@@ -282,7 +305,10 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
   }
   async function status(id, status, courseId, coursePartId, coursePartIds) {
     try {
-      if (status === "approved" && (!courseId || (courseHasParts(courseId) && !coursePartId))) {
+      if (
+        status === "approved" &&
+        (!courseId || (courseHasParts(courseId) && !coursePartId))
+      ) {
         setMsg("Select both a course and a course part before approval");
         return;
       }
@@ -299,7 +325,11 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     }
   }
   async function deleteStudent(student) {
-    if (!confirm(`Delete the student account for ${student.name}? This cannot be undone.`)) {
+    if (
+      !confirm(
+        `Delete the student account for ${student.name}? This cannot be undone.`,
+      )
+    ) {
       return;
     }
     try {
@@ -310,12 +340,7 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
       setMsg(e.response?.data?.message || "Unable to delete student");
     }
   }
-  async function assignCourse(
-    id,
-    courseId,
-    coursePartId = "",
-    coursePartIds,
-  ) {
+  async function assignCourse(id, courseId, coursePartId = "", coursePartIds) {
     if (!courseId) return;
     try {
       await api.patch(`/api/admin/students/${id}/course`, {
@@ -341,7 +366,9 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     }
   }
   function courseHasParts(id) {
-    return (courses.find((course) => course._id === id)?.parts || []).length > 0;
+    return (
+      (courses.find((course) => course._id === id)?.parts || []).length > 0
+    );
   }
   function courseParts(id) {
     return courses.find((course) => course._id === id)?.parts || [];
@@ -365,7 +392,8 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     }
   }
   async function removeCoursePart(course, part) {
-    if (!confirm(`Delete part "${part.name}" from ${course.courseName}?`)) return;
+    if (!confirm(`Delete part "${part.name}" from ${course.courseName}?`))
+      return;
     try {
       await api.delete(`/api/admin/courses/${course._id}/parts/${part._id}`);
       await loadDashboardData();
@@ -419,9 +447,7 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
       const notesLoaded = await load();
       if (notesLoaded) {
         setHighlightedNoteId(response.data._id);
-        setMsg(
-          `Uploaded "${response.data.title}" successfully`,
-        );
+        setMsg(`Uploaded "${response.data.title}" successfully`);
       }
     } catch (e) {
       setMsg(e.response?.data?.message || "Unable to upload notes");
@@ -525,7 +551,9 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
           item._id === announcement._id ? response.data : item,
         ),
       );
-      setMsg(field === "isVisible" ? "Visibility updated" : "Highlight updated");
+      setMsg(
+        field === "isVisible" ? "Visibility updated" : "Highlight updated",
+      );
     } catch (e) {
       setMsg(e.response?.data?.message || "Unable to update announcement");
     }
@@ -595,7 +623,9 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
               <td>
                 {(() => {
                   const assignedIds = [
-                    ...(student.selectedCourseParts || []).map((id) => String(id)),
+                    ...(student.selectedCourseParts || []).map((id) =>
+                      String(id),
+                    ),
                     ...(student.selectedCoursePart
                       ? [String(student.selectedCoursePart)]
                       : []),
@@ -609,7 +639,9 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                     <div className="student-course-parts">
                       {parts.length > 0 ? (
                         <details className="student-parts-dropdown">
-                          <summary aria-label={`Select course parts for ${student.name}`}>
+                          <summary
+                            aria-label={`Select course parts for ${student.name}`}
+                          >
                             Select parts ({uniqueIds.length}/{parts.length})
                           </summary>
                           <div
@@ -657,12 +689,16 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                                     onChange={(e) => {
                                       const nextIds = e.target.checked
                                         ? [...new Set([...uniqueIds, partId])]
-                                        : uniqueIds.filter((id) => id !== partId);
+                                        : uniqueIds.filter(
+                                            (id) => id !== partId,
+                                          );
                                       const activePart =
-                                        String(student.selectedCoursePart) === partId &&
-                                        !e.target.checked
+                                        String(student.selectedCoursePart) ===
+                                          partId && !e.target.checked
                                           ? nextIds[0] || ""
-                                          : student.selectedCoursePart || nextIds[0] || "";
+                                          : student.selectedCoursePart ||
+                                            nextIds[0] ||
+                                            "";
                                       assignCourse(
                                         student._id,
                                         student.selectedCourse?._id || "",
@@ -678,7 +714,9 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                           </div>
                         </details>
                       ) : (
-                        <span className="table-secondary">No parts available</span>
+                        <span className="table-secondary">
+                          No parts available
+                        </span>
                       )}
                     </div>
                   );
@@ -911,7 +949,9 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
             required={courseHasParts(editNote.courseId)}
           >
             <option value="">
-              {courseHasParts(editNote.courseId) ? "Select course part" : "All course parts"}
+              {courseHasParts(editNote.courseId)
+                ? "Select course part"
+                : "All course parts"}
             </option>
             {courseParts(editNote.courseId).map((part) => (
               <option key={part._id} value={part._id}>
@@ -992,7 +1032,9 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
         </label>
       </div>
       <div className="table-actions">
-        <button>{editAnnouncement ? "Save changes" : "Publish announcement"}</button>
+        <button>
+          {editAnnouncement ? "Save changes" : "Publish announcement"}
+        </button>
         {editAnnouncement && (
           <button
             type="button"
@@ -1024,7 +1066,9 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                 {announcement.isVisible ? "Visible" : "Hidden"}
               </span>
               {announcement.isHighlighted && (
-                <span className="status-badge status-highlighted">Highlighted</span>
+                <span className="status-badge status-highlighted">
+                  Highlighted
+                </span>
               )}
             </div>
           </div>
@@ -1151,7 +1195,8 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                       {note.coursePartId
                         ? ` · ${
                             note.courseId?.parts?.find(
-                              (part) => String(part._id) === String(note.coursePartId),
+                              (part) =>
+                                String(part._id) === String(note.coursePartId),
                             )?.name || "Course part"
                           }`
                         : " · All parts"}
@@ -1320,11 +1365,14 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                   View all students
                 </button>
               </div>
-              {students.filter((student) => student.status === "pending").length
-                ? studentTable(
-                    students.filter((student) => student.status === "pending"),
-                  )
-                : <p className="empty-row">No pending approvals.</p>}
+              {students.filter((student) => student.status === "pending")
+                .length ? (
+                studentTable(
+                  students.filter((student) => student.status === "pending"),
+                )
+              ) : (
+                <p className="empty-row">No pending approvals.</p>
+              )}
             </section>
             <section className="card">
               <div className="section-heading">
@@ -1509,7 +1557,9 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                         ? "Choose a different PDF"
                         : "Drag and drop a PDF here"}
                   </strong>
-                  <span className="small">or click to browse · PDF up to 25 MB</span>
+                  <span className="small">
+                    or click to browse · PDF up to 25 MB
+                  </span>
                 </label>
                 {pdf && (
                   <div className="pdf-selected-file">
@@ -1550,8 +1600,8 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                   </div>
                 )}
                 <p className="small">
-                  PDFs upload without compression. Scanned documents are clearest
-                  at 150–300 DPI.
+                  PDFs upload without compression. Scanned documents are
+                  clearest at 150–300 DPI.
                 </p>
                 <button
                   type="submit"
@@ -1670,10 +1720,16 @@ function App() {
     function handleSessionExpired() {
       localStorage.removeItem("academySessionToken");
       setUser(null);
-      setSessionNotice("Your session ended or was replaced by a login on another device. Please sign in again.");
+      setSessionNotice(
+        "Your session ended or was replaced by a login on another device. Please sign in again.",
+      );
     }
     window.addEventListener("academy:session-expired", handleSessionExpired);
-    return () => window.removeEventListener("academy:session-expired", handleSessionExpired);
+    return () =>
+      window.removeEventListener(
+        "academy:session-expired",
+        handleSessionExpired,
+      );
   }, []);
   useEffect(() => {
     api
