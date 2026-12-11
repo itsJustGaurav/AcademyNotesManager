@@ -2437,82 +2437,21 @@ body.app-theme-dark .admin-stat-card .admin-stat-copy > span {
 
 body:has(.login-page) {
   padding: 0;
-  background:
-    radial-gradient(ellipse at 12% 10%, rgb(255 220 104 / 22%), transparent 34%),
-    linear-gradient(135deg, #fffdf7 0%, #fff8e8 100%);
+  background: #fbfaf6;
+}
+
+body:has(.login-page)::before {
+  display: none;
 }
 
 .login-page {
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(420px, 1fr);
+  display: flex;
   align-items: center;
-  gap: clamp(32px, 6vw, 82px);
-  width: min(100%, 1480px);
+  justify-content: center;
+  width: min(100%, 560px);
   min-height: 100vh;
   margin: 0 auto;
-  padding: clamp(24px, 3.5vw, 48px);
-}
-
-.login-story {
-  --login-story-inset: clamp(0px, 9vw, 120px);
-  position: relative;
-  display: flex;
-  min-width: 0;
-  min-height: min(620px, calc(100vh - 96px));
-  flex-direction: column;
-  justify-content: space-between;
-  overflow: hidden;
-  padding-left: var(--login-story-inset);
-}
-
-.login-story .login-brand-row {
-  position: relative;
-  z-index: 1;
-  margin-bottom: 20px;
-}
-
-.login-story .login-brand-row .brand-logo {
-  width: clamp(132px, 12vw, 154px);
-}
-
-.login-story-copy {
-  position: relative;
-  z-index: 1;
-  max-width: 580px;
-  margin: 25px 0 190px;
-}
-
-.login-story-copy h1 {
-  max-width: 540px;
-  margin: 0;
-  font-size: clamp(2rem, 3.2vw, 2.85rem);
-  letter-spacing: -0.045em;
-  line-height: 1.04;
-}
-
-.login-story-copy h1 span {
-  display: block;
-  color: #e3a900;
-}
-
-.login-study-illustration {
-  position: absolute;
-  z-index: 0;
-  bottom: 0;
-  left: var(--login-story-inset);
-  width: min(86%, 460px);
-  max-height: min(27vh, 190px);
-  object-fit: contain;
-  object-position: left bottom;
-  pointer-events: none;
-}
-
-.login-description {
-  max-width: 490px;
-  margin: 20px 0 24px;
-  color: #535c6f;
-  font-size: clamp(1rem, 1.5vw, 1.15rem);
-  line-height: 1.6;
+  padding: clamp(18px, 3.5vw, 28px);
 }
 
 .login-panel.card {
@@ -2526,6 +2465,28 @@ body:has(.login-page) {
   border-color: #f2e4c4;
   border-radius: 22px;
   box-shadow: 0 22px 65px rgb(119 86 13 / 13%);
+}
+
+.login-panel-brand {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.login-panel-brand .brand-logo {
+  width: 96px;
+}
+
+.login-panel-brand .brand-label {
+  padding-left: 10px;
+}
+
+.login-panel-brand .brand-label strong {
+  font-size: 1.05rem;
+}
+
+.login-panel-brand .brand-label span {
+  font-size: 0.8rem;
 }
 
 .login-panel-heading,
@@ -2706,14 +2667,7 @@ body:has(.login-page) {
 }
 
 body.app-theme-dark:has(.login-page) {
-  background:
-    radial-gradient(ellipse at 12% 10%, rgb(251 205 23 / 9%), transparent 34%),
-    #151a23;
-}
-
-body.app-theme-dark .login-story-copy .eyebrow,
-body.app-theme-dark .login-description {
-  color: #c4cad4;
+  background: #151a23;
 }
 
 body.app-theme-dark .login-panel.card {
@@ -2739,85 +2693,16 @@ body.app-theme-dark .login-divider::after {
 
 @media (max-width: 900px) {
   .login-page {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-    max-width: 720px;
+    width: min(100%, 560px);
     padding: 28px;
   }
 
-  .login-story {
-    --login-story-inset: 0px;
-    padding-left: 0;
-    min-height: 360px;
-  }
-
-  .login-story-copy {
-    margin: 28px 0 130px;
-    padding: 0;
-  }
-
-  .login-story-copy h1 {
-    max-width: 520px;
-    font-size: clamp(2.15rem, 7vw, 3rem);
-  }
-
-  .login-study-illustration {
-    width: min(78%, 380px);
-    max-height: 135px;
-  }
-
-  .login-panel.card {
-    justify-self: stretch;
-    max-width: none;
-  }
 }
 
 @media (max-width: 560px) {
   .login-page {
-    gap: 16px;
+    width: 100%;
     padding: 18px;
-  }
-
-  .login-story {
-    min-height: 300px;
-  }
-
-  .login-story .login-brand-row {
-    align-items: center;
-  }
-
-  .login-story .login-brand-row .brand-logo {
-    width: 104px;
-  }
-
-  .login-story .login-brand-row .brand-label {
-    padding-left: 9px;
-  }
-
-  .login-story .login-brand-row .brand-label strong {
-    font-size: 0.95rem;
-  }
-
-  .login-story .login-brand-row .brand-label span {
-    font-size: 0.74rem;
-  }
-
-  .login-story-copy {
-    margin: 22px 0 105px;
-  }
-
-  .login-story-copy h1 {
-    font-size: clamp(1.95rem, 9vw, 2.55rem);
-  }
-
-  .login-study-illustration {
-    width: min(78%, 320px);
-    max-height: 100px;
-  }
-
-  .login-description {
-    margin: 14px 0 18px;
-    font-size: 0.95rem;
   }
 
   .login-panel.card {

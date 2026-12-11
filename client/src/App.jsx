@@ -145,27 +145,10 @@ function Login({
   }
   return (
     <main className="login-page">
-      <section className="login-story" aria-label="About Vande Digital Academy">
-        <div className="login-brand-row">
+      <section className="login-panel card" aria-label="Sign in">
+        <div className="login-panel-brand">
           <Brand />
         </div>
-        <div className="login-story-copy">
-          <h1>
-            Welcome to
-            <span>Vande Digital Academy</span>
-          </h1>
-          <p className="login-description">
-            Access your course notes and learning materials, all in one place.
-          </p>
-        </div>
-        <img
-          className="login-study-illustration"
-          src="/login-study-illustration.svg"
-          alt=""
-          aria-hidden="true"
-        />
-      </section>
-      <section className="login-panel card" aria-label="Sign in">
         <div className="login-panel-heading">
           <h2>Login to Your Account</h2>
           <p>Enter your details to continue</p>
