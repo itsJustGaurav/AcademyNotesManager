@@ -84,14 +84,18 @@ function deviceId() {
 
 function Login({
   setUser,
-  theme,
-  onToggleTheme,
   sessionNotice,
   clearSessionNotice,
 }) {
   const [courses, setCourses] = useState([]);
   const [courseId, setCourseId] = useState("");
   const [message, setMessage] = useState("");
+  const [googleButtonWidth] = useState(() =>
+    Math.min(
+      400,
+      Math.max(200, document.documentElement.clientWidth - 72),
+    ),
+  );
   useEffect(() => {
     let active = true;
     let retryTimeout;
@@ -139,31 +143,95 @@ function Login({
     }
   }
   return (
-    <main className="card">
-      <div className="login-brand-row">
-        <Brand />
-        <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-      </div>
-      <h1>Welcome to Vande Digital Academy</h1>
-      <p>Login With Your Google Account.</p>
-      <label>Course (new students)</label>
-      <select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-        <option value="">Select course</option>
-        {courses.map((c) => (
-          <option key={c._id} value={c._id}>
-            {c.courseName}
-          </option>
-        ))}
-      </select>
-      <GoogleLogin
-        onSuccess={onSuccess}
-        onError={() => setMessage("Google login failed")}
-      />
-      {sessionNotice && <p className="error">{sessionNotice}</p>}
-      {message && <p className="error">{message}</p>}
-      <p className="small">
-        Existing approved users can log in without selecting a course.
-      </p>
+    <main className="login-page">
+      <section className="login-story" aria-label="About Vande Digital Academy">
+        <div className="login-brand-row">
+          <Brand />
+        </div>
+        <div className="login-story-copy">
+          <h1>
+            Welcome to
+            <span>Vande Digital Academy</span>
+          </h1>
+          <p className="login-description">
+            Access your course notes and learning materials, all in one place.
+          </p>
+        </div>
+        <img
+          className="login-study-illustration"
+          src="/login-study-illustration.svg"
+          alt=""
+          aria-hidden="true"
+        />
+      </section>
+      <section className="login-panel card" aria-label="Sign in">
+        <div className="login-mode-tabs" aria-hidden="true">
+          <span className="login-mode-tab is-active">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 9a8 8 0 0 1 16 0" />
+            </svg>
+            Login
+          </span>
+          <span className="login-mode-tab">
+            <span className="login-google-mark">G</span>
+            Continue with Google
+          </span>
+        </div>
+        <div className="login-panel-heading">
+          <h2>Login to Your Account</h2>
+          <p>Enter your details to continue</p>
+        </div>
+        <label className="login-course-label" htmlFor="login-course">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m2 9 10-5 10 5-10 5L2 9Zm4 2v5c3.5 2.7 8.5 2.7 12 0v-5m4-2v6" />
+          </svg>
+          Course
+        </label>
+        <div className="login-course-control">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m2 9 10-5 10 5-10 5L2 9Zm4 2v5c3.5 2.7 8.5 2.7 12 0v-5m4-2v6" />
+          </svg>
+          <select
+            id="login-course"
+            value={courseId}
+            onChange={(e) => setCourseId(e.target.value)}
+          >
+            <option value="">Select course</option>
+            {courses.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.courseName}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="login-google">
+          <p className="small">
+            <span className="login-google-mark" aria-hidden="true">
+              G
+            </span>
+            Sign in with Google
+          </p>
+          <div className="login-google-button-container">
+            <GoogleLogin
+              onSuccess={onSuccess}
+              onError={() => setMessage("Google login failed")}
+              width={String(googleButtonWidth)}
+            />
+          </div>
+        </div>
+        {sessionNotice && <p className="error">{sessionNotice}</p>}
+        {message && <p className="error">{message}</p>}
+        <div className="login-divider" aria-hidden="true">
+          <span>OR</span>
+        </div>
+        <p className="small login-approved-note">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2 4 5v6c0 5 3.4 9.2 8 11 4.6-1.8 8-6 8-11V5l-8-3Z" />
+            <path d="m8.5 12 2.2 2.2 4.8-5" />
+          </svg>
+          Existing approved users can log in without selecting a course.
+        </p>
+      </section>
     </main>
   );
 }
@@ -581,12 +649,23 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     (student) => student.status === "pending",
   ).length;
   const navigation = [
-    ["overview", "Overview"],
+    ["overview", "Dashboard"],
     ["students", "Students"],
     ["courses", "Courses"],
     ["notes", "Notes"],
     ["announcements", "Announcements"],
   ];
+  const navigationIcons = {
+    overview: "M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z",
+    students:
+      "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m8-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm12 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
+    courses:
+      "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z",
+    notes:
+      "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8m-8 4h8",
+    announcements:
+      "M3 11v2a2 2 0 0 0 2 2h2l5 4V5l-5 4H5a2 2 0 0 0-2 2Zm9-2 8-4v12l-8-4m-5 6 1 3h3l-1-3",
+  };
   const studentTable = (studentsToShow = filteredStudents) => (
     <div className="table-scroll">
       <table className="admin-table">
@@ -1268,7 +1347,11 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                 setMsg("");
               }}
             >
-              <span className="sidebar-indicator" />
+              <span className="sidebar-indicator" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d={navigationIcons[id]} />
+                </svg>
+              </span>
               {label}
               {id === "students" && pendingCount > 0 && (
                 <span className="sidebar-count">{pendingCount}</span>
@@ -1284,11 +1367,19 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
           </button>
         </div>
       </aside>
-      <div className="admin-main">
+      <div
+        className={`admin-main ${section === "overview" ? "admin-main-overview" : ""}`}
+      >
         <header className="admin-topbar">
           <div>
             <p className="eyebrow">Vande Digital Academy</p>
             <h1>{navigation.find(([id]) => id === section)?.[1]}</h1>
+            {section === "overview" && (
+              <p className="admin-topbar-subtitle">
+                Welcome back, {user.name}! Here&apos;s what&apos;s happening
+                today.
+              </p>
+            )}
           </div>
           <Brand />
           <div className="admin-topbar-actions">
@@ -1309,6 +1400,7 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                 <path d="M20 7v5h-5M4 17v-5h5" />
                 <path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" />
               </svg>
+              <span>Refresh</span>
             </button>
           </div>
           <button
@@ -1336,20 +1428,49 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
           <>
             <section className="admin-stat-grid">
               <article className="admin-stat-card">
-                <span>Total students</span>
-                <strong>{students.length}</strong>
+                <span className="admin-stat-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m8-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm12 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+                  </svg>
+                </span>
+                <div className="admin-stat-copy">
+                  <span>Total students</span>
+                  <strong>{students.length}</strong>
+                </div>
               </article>
               <article className="admin-stat-card">
-                <span>Pending approvals</span>
-                <strong>{pendingCount}</strong>
+                <span className="admin-stat-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2" />
+                  </svg>
+                </span>
+                <div className="admin-stat-copy">
+                  <span>Pending approvals</span>
+                  <strong>{pendingCount}</strong>
+                </div>
               </article>
               <article className="admin-stat-card">
-                <span>Courses</span>
-                <strong>{courses.length}</strong>
+                <span className="admin-stat-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5zM4 17.5A2.5 2.5 0 0 1 6.5 15H20" />
+                  </svg>
+                </span>
+                <div className="admin-stat-copy">
+                  <span>Total courses</span>
+                  <strong>{courses.length}</strong>
+                </div>
               </article>
               <article className="admin-stat-card">
-                <span>Published notes</span>
-                <strong>{notes.length}</strong>
+                <span className="admin-stat-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8m-8 4h8" />
+                  </svg>
+                </span>
+                <div className="admin-stat-copy">
+                  <span>Published PDF notes</span>
+                  <strong>{notes.length}</strong>
+                </div>
               </article>
             </section>
             <section className="card">
@@ -1752,8 +1873,6 @@ function App() {
       ) : (
         <Login
           setUser={setUser}
-          theme={theme}
-          onToggleTheme={toggleTheme}
           sessionNotice={sessionNotice}
           clearSessionNotice={() => setSessionNotice("")}
         />
