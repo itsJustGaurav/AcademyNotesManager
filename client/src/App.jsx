@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { GoogleLogin } from "@react-oauth/google";
+import { useGoogleLogin } from "@react-oauth/google";
 import { BrowserRouter, Routes, Route, Navigate, Link } from "react-router-dom";
 import { api } from "./api.js";
 
@@ -90,12 +90,13 @@ function Login({
   const [courses, setCourses] = useState([]);
   const [courseId, setCourseId] = useState("");
   const [message, setMessage] = useState("");
-  const [googleButtonWidth] = useState(() =>
-    Math.min(
-      400,
-      Math.max(200, document.documentElement.clientWidth - 72),
-    ),
-  );
+  const googleLogin = useGoogleLogin({
+    scope: "openid email profile",
+    onSuccess: (response) => {
+      void onSuccess(response.access_token);
+    },
+    onError: () => setMessage("Google login failed"),
+  });
   useEffect(() => {
     let active = true;
     let retryTimeout;
@@ -124,10 +125,10 @@ function Login({
       window.clearTimeout(retryTimeout);
     };
   }, []);
-  async function onSuccess(res) {
+  async function onSuccess(accessToken) {
     try {
       const r = await api.post("/api/auth/google", {
-        credential: res.credential,
+        accessToken,
         courseId,
         deviceId: deviceId(),
       });
@@ -165,18 +166,6 @@ function Login({
         />
       </section>
       <section className="login-panel card" aria-label="Sign in">
-        <div className="login-mode-tabs" aria-hidden="true">
-          <span className="login-mode-tab is-active">
-            <svg viewBox="0 0 24 24">
-              <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 9a8 8 0 0 1 16 0" />
-            </svg>
-            Login
-          </span>
-          <span className="login-mode-tab">
-            <span className="login-google-mark">G</span>
-            Continue with Google
-          </span>
-        </div>
         <div className="login-panel-heading">
           <h2>Login to Your Account</h2>
           <p>Enter your details to continue</p>
@@ -212,11 +201,13 @@ function Login({
             Sign in with Google
           </p>
           <div className="login-google-button-container">
-            <GoogleLogin
-              onSuccess={onSuccess}
-              onError={() => setMessage("Google login failed")}
-              width={String(googleButtonWidth)}
-            />
+            <button
+              className="login-google-button"
+              type="button"
+              onClick={() => googleLogin()}
+            >
+              Continue with Google
+            </button>
           </div>
         </div>
         {sessionNotice && <p className="error">{sessionNotice}</p>}

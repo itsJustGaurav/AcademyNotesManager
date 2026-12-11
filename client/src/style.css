@@ -2528,17 +2528,6 @@ body:has(.login-page) {
   box-shadow: 0 22px 65px rgb(119 86 13 / 13%);
 }
 
-.login-mode-tabs {
-  display: grid;
-  grid-template-columns: 0.8fr 1.2fr;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid #f0ede7;
-  border-radius: 999px;
-  background: #fbfaf7;
-}
-
-.login-mode-tabs,
 .login-panel-heading,
 .login-course-label,
 .login-course-control,
@@ -2548,33 +2537,6 @@ body:has(.login-page) {
 .login-approved-note {
   width: min(100%, 400px);
   align-self: center;
-}
-
-.login-mode-tab {
-  display: flex;
-  min-width: 0;
-  min-height: 46px;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 999px;
-  color: #475467;
-  font-size: 0.84rem;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.login-mode-tab.is-active {
-  background: linear-gradient(110deg, #ffdb62, #ffc928);
-  color: #151a23;
-  box-shadow: 0 3px 8px rgb(204 151 0 / 16%);
-}
-
-.login-mode-tab > svg {
-  width: 19px;
-  height: 19px;
-  fill: currentColor;
 }
 
 .login-google-mark {
@@ -2675,6 +2637,29 @@ body:has(.login-page) {
   width: 100%;
 }
 
+.login-google-button {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(110deg, #ffdb62, #ffc928);
+  color: #151a23;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgb(204 151 0 / 16%);
+}
+
+.login-google-button:hover {
+  background: linear-gradient(110deg, #ffcf35, #f3b900);
+}
+
+.login-google-button:focus-visible {
+  outline: 3px solid rgb(204 151 0 / 45%);
+  outline-offset: 3px;
+}
+
 .login-panel .error {
   margin: 0;
   padding: 10px 12px;
@@ -2734,20 +2719,6 @@ body.app-theme-dark .login-description {
 body.app-theme-dark .login-panel.card {
   border-color: #394150;
   box-shadow: 0 22px 65px rgb(0 0 0 / 28%);
-}
-
-body.app-theme-dark .login-mode-tabs {
-  border-color: #394150;
-  background: #202735;
-}
-
-body.app-theme-dark .login-mode-tab {
-  color: #d3d8e1;
-}
-
-body.app-theme-dark .login-mode-tab.is-active {
-  background: linear-gradient(110deg, #ffdb62, #ffc928);
-  color: #151a23;
 }
 
 body.app-theme-dark .login-course-control select {
@@ -2855,10 +2826,4 @@ body.app-theme-dark .login-divider::after {
     border-radius: 17px;
   }
 
-  .login-mode-tab {
-    min-height: 42px;
-    gap: 6px;
-    padding: 7px;
-    font-size: 0.72rem;
-  }
 }

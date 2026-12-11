@@ -20,10 +20,35 @@ export const sessionCookieOptions = Object.freeze({
 });
 
 router.post('/google', asyncHandler(async (req, res) => {
-  const { credential, courseId, deviceId } = req.body || {};
-  if (!credential || !validDeviceId(deviceId)) return res.status(400).json({ message: 'Missing credential or valid device id' });
-  const ticket = await googleClient.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID });
-  const payload = ticket.getPayload();
+  const { credential, accessToken, courseId, deviceId } = req.body || {};
+  if ((!credential && !accessToken) || !validDeviceId(deviceId)) return res.status(400).json({ message: 'Missing credential or valid device id' });
+  let payload;
+  if (credential) {
+    const ticket = await googleClient.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID });
+    payload = ticket.getPayload();
+  } else {
+    const tokenInfo = await googleClient.getTokenInfo(accessToken);
+    if (
+      tokenInfo.aud !== process.env.GOOGLE_CLIENT_ID ||
+      !tokenInfo.email ||
+      tokenInfo.email_verified !== true ||
+      !tokenInfo.sub
+    ) {
+      return res.status(401).json({ message: 'Google email not verified' });
+    }
+    const profileResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!profileResponse.ok) return res.status(401).json({ message: 'Google email not verified' });
+    payload = await profileResponse.json();
+    if (
+      payload.sub !== tokenInfo.sub ||
+      payload.email?.toLowerCase() !== tokenInfo.email.toLowerCase() ||
+      payload.email_verified !== true
+    ) {
+      return res.status(401).json({ message: 'Google email not verified' });
+    }
+  }
   if (!payload?.email || !payload.email_verified) return res.status(401).json({ message: 'Google email not verified' });
   const email = payload.email.toLowerCase();
   const isAdmin = email === (process.env.ADMIN_EMAIL || '').toLowerCase();
