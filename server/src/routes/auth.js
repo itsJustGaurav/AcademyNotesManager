@@ -28,28 +28,36 @@ router.post('/google', asyncHandler(async (req, res) => {
     payload = ticket.getPayload();
   } else {
     const tokenInfo = await googleClient.getTokenInfo(accessToken);
+    const tokenAudiences = [tokenInfo.aud, tokenInfo.audience, tokenInfo.issued_to];
+    const tokenSubject = tokenInfo.sub || tokenInfo.user_id;
+    const tokenEmailVerified = tokenInfo.email_verified ?? tokenInfo.verified_email;
     if (
-      tokenInfo.aud !== process.env.GOOGLE_CLIENT_ID ||
-      !tokenInfo.email ||
-      tokenInfo.email_verified !== true ||
-      !tokenInfo.sub
+      !process.env.GOOGLE_CLIENT_ID ||
+      !tokenAudiences.includes(process.env.GOOGLE_CLIENT_ID)
+    ) {
+      return res.status(401).json({ message: 'Google login client configuration mismatch' });
+    }
+    if (
+      tokenEmailVerified !== undefined &&
+      tokenEmailVerified !== true &&
+      tokenEmailVerified !== 'true'
     ) {
       return res.status(401).json({ message: 'Google email not verified' });
     }
     const profileResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    if (!profileResponse.ok) return res.status(401).json({ message: 'Google email not verified' });
+    if (!profileResponse.ok) return res.status(401).json({ message: 'Google profile could not be verified' });
     payload = await profileResponse.json();
     if (
-      payload.sub !== tokenInfo.sub ||
-      payload.email?.toLowerCase() !== tokenInfo.email.toLowerCase() ||
-      payload.email_verified !== true
+      (tokenSubject && payload.sub !== tokenSubject) ||
+      (tokenInfo.email && payload.email?.toLowerCase() !== tokenInfo.email.toLowerCase()) ||
+      (payload.email_verified !== true && payload.email_verified !== 'true')
     ) {
       return res.status(401).json({ message: 'Google email not verified' });
     }
   }
-  if (!payload?.email || !payload.email_verified) return res.status(401).json({ message: 'Google email not verified' });
+  if (!payload?.email || (payload.email_verified !== true && payload.email_verified !== 'true')) return res.status(401).json({ message: 'Google email not verified' });
   const email = payload.email.toLowerCase();
   const isAdmin = email === (process.env.ADMIN_EMAIL || '').toLowerCase();
   let user = await User.findOne({ email });
