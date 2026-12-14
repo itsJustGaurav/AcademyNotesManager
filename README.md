@@ -2,6 +2,24 @@
 
 ## Render deployment
 
+### Run the local backend and tunnel on Windows
+
+After installing Cloudflare `cloudflared`, double-click `start-local-stack.bat` from the
+repository root. It starts the backend on port `5000` and creates a public Cloudflare
+Tunnel to that port.
+
+Keep both opened terminal windows running. For a single restart, use:
+
+```bat
+start-local-server.bat
+start-cloudflare-tunnel.bat
+```
+
+Check the backend through `http://127.0.0.1:5000/api/health`. Copy the
+`https://*.trycloudflare.com` URL from the tunnel terminal and set the production
+frontend build to use that URL. Quick Tunnel URLs can change whenever the tunnel is
+restarted.
+
 Create two Render services from this repository:
 
 ### Frontend (Static Site)
