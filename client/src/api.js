@@ -1,13 +1,11 @@
 import axios from "axios";
 
-const localBackendUrl =
-  "https://females-better-temperatures-cross.trycloudflare.com";
-const configuredBaseUrl = import.meta.env.DEV
-  ? import.meta.env.VITE_API_URL?.trim()
-  : localBackendUrl;
+const configuredBaseUrl = import.meta.env.VITE_API_URL?.trim();
 const baseURL = configuredBaseUrl
-  .replace(/\/+$/, "")
-  .replace(/\/api$/i, "");
+  ? configuredBaseUrl
+      .replace(/\/+$/, "")
+      .replace(/\/api$/i, "")
+  : "";
 
 export const apiConfigError =
   !import.meta.env.DEV && !baseURL
@@ -17,6 +15,7 @@ export const apiConfigError =
 export const api = axios.create({
   baseURL,
   withCredentials: true,
+  timeout: 15000,
 });
 
 api.interceptors.request.use((config) => {

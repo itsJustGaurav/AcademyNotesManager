@@ -4,6 +4,7 @@ import app from './app.js';
 import { configureMongoDns } from './config/mongoDns.js';
 import Session from './models/Session.js';
 import Note from './models/Note.js';
+import Video from './models/Video.js';
 import { migrateLegacyPdfs } from './storage/pdfStorage.js';
 import { ensureVideoStorage } from './storage/videoStorage.js';
 
@@ -15,6 +16,12 @@ async function startServer() {
   configureMongoDns();
   ensureVideoStorage();
   await mongoose.connect(mongoUri);
+  const videoIndexes = await Video.collection.indexes();
+  const legacyDriveFileIndex = videoIndexes.find((index) => index.name === 'driveFileId_1');
+  if (legacyDriveFileIndex) {
+    await Video.collection.dropIndex('driveFileId_1');
+    console.log('Dropped legacy video index: driveFileId_1');
+  }
   const collectionName = Session.collection.collectionName;
   const collectionExists = await mongoose.connection.db
     .listCollections({ name: collectionName }, { nameOnly: true })

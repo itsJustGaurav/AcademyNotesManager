@@ -13,16 +13,21 @@ import videosRoutes from './routes/videos.js';
 
 const app = express();
 app.set('trust proxy', 1);
-const configuredOriginName = process.env.CLIENT_URL?.trim()
-  ? 'CLIENT_URL'
-  : process.env.CLIENT_ORIGIN?.trim()
-    ? 'CLIENT_ORIGIN'
-    : null;
-const configuredClientOrigin = configuredOriginName
-  ? process.env[configuredOriginName].trim()
-  : null;
-if (process.env.NODE_ENV === 'production' && !configuredClientOrigin) {
-  throw new Error('Set CLIENT_URL (or a production frontend origin in CLIENT_ORIGIN) on the backend service');
+const configuredOriginName = process.env.CLIENT_URLS?.trim()
+  ? 'CLIENT_URLS'
+  : process.env.CLIENT_URL?.trim()
+    ? 'CLIENT_URL'
+    : process.env.CLIENT_ORIGIN?.trim()
+      ? 'CLIENT_ORIGIN'
+      : null;
+const configuredClientOrigins = configuredOriginName
+  ? process.env[configuredOriginName]
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean)
+  : [];
+if (process.env.NODE_ENV === 'production' && configuredClientOrigins.length === 0) {
+  throw new Error('Set CLIENT_URLS, CLIENT_URL, or CLIENT_ORIGIN on the backend service');
 }
 
 function normalizeOrigin(value) {
@@ -34,26 +39,25 @@ function normalizeOrigin(value) {
   return url.origin;
 }
 
-const configuredOrigin = configuredClientOrigin
-  ? normalizeOrigin(configuredClientOrigin)
-  : null;
+const configuredOrigins = configuredClientOrigins.map(normalizeOrigin);
 if (
   process.env.NODE_ENV === 'production' &&
-  configuredOrigin &&
-  ['localhost', '127.0.0.1', '::1'].includes(new URL(configuredOrigin).hostname)
+  configuredOrigins.some((origin) =>
+    ['localhost', '127.0.0.1', '::1'].includes(new URL(origin).hostname),
+  )
 ) {
   throw new Error('Production CORS origin cannot be localhost; set the frontend URL on the backend service');
 }
 
 const allowedOrigins = [...new Set([
-  ...(configuredOrigin ? [configuredOrigin] : []),
+  ...configuredOrigins,
   ...(process.env.NODE_ENV === 'production'
     ? []
     : ['http://localhost:5174', 'http://127.0.0.1:5174']),
 ])];
 
 console.info(`[CORS] Configured origin variable: ${configuredOriginName || '(not set)'}`);
-console.info(`[CORS] Configured frontend origin: ${configuredOrigin || '(not set)'}`);
+console.info(`[CORS] Configured frontend origins: ${configuredOrigins.join(', ') || '(not set)'}`);
 console.info(`[CORS] Allowed origins: ${allowedOrigins.join(', ') || '(none)'}`);
 
 const corsOptions = {
@@ -109,7 +113,9 @@ app.use((err, req, res, next) => {
     ? errorStatus
     : 500;
   const message = status >= 500
-    ? 'Server error'
+    ? (process.env.NODE_ENV !== 'production' && err.expose
+      ? err.message
+      : 'Server error')
     : err.message || 'Request failed';
   res.status(status).json({ message });
 });

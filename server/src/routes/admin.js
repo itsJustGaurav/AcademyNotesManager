@@ -383,13 +383,20 @@ router.post('/videos/complete', asyncHandler(async (req, res) => {
     return res.status(400).json({ message: 'Invalid completed upload' });
   }
 
+  if (!mongoose.isValidObjectId(courseId)) {
+    return res.status(400).json({ message: 'Valid course required' });
+  }
+
   const course = await Course.findById(courseId);
-  if (!title?.trim() || !course) {
+  if (!title?.trim() || title.trim().length > 180 || !course) {
     return res.status(400).json({ message: 'Title and valid course required' });
   }
 
   let coursePart = null;
   if (coursePartId) {
+    if (!mongoose.isValidObjectId(coursePartId)) {
+      return res.status(400).json({ message: 'Invalid course part' });
+    }
     coursePart = course.parts.id(coursePartId);
     if (!coursePart) {
       return res.status(400).json({ message: 'Invalid course part' });
@@ -416,22 +423,48 @@ router.post('/videos/complete', asyncHandler(async (req, res) => {
 
   const storageName = `${crypto.randomUUID()}${extension}`;
   const destination = path.join(videoUploadDir, storageName);
-  fs.writeFileSync(destination, '');
-  for (let index = 0; index < chunkCount; index += 1) {
-    const chunkPath = path.join(chunkDir, String(index).padStart(6, '0'));
-    fs.appendFileSync(destination, fs.readFileSync(chunkPath));
+  try {
+    fs.writeFileSync(destination, '');
+    for (let index = 0; index < chunkCount; index += 1) {
+      const chunkPath = path.join(chunkDir, String(index).padStart(6, '0'));
+      fs.appendFileSync(destination, fs.readFileSync(chunkPath));
+    }
+  } catch (error) {
+    fs.rmSync(destination, { force: true });
+    fs.rmSync(chunkDir, { recursive: true, force: true });
+    console.error('[video complete] Failed to assemble uploaded chunks', {
+      uploadId,
+      storageName,
+      error: error.message,
+    });
+    const assemblyError = new Error('Unable to store the uploaded video');
+    assemblyError.status = 500;
+    assemblyError.expose = true;
+    throw assemblyError;
+  } finally {
+    fs.rmSync(chunkDir, { recursive: true, force: true });
   }
-  fs.rmSync(chunkDir, { recursive: true, force: true });
 
-  const video = await Video.create({
-    title: title.trim(),
-    courseId,
-    coursePartId: coursePart?._id || null,
-    storageName,
-    originalName: fileName,
-    uploadedBy: req.user._id,
-    status: 'processing',
-  });
+  let video;
+  try {
+    video = await Video.create({
+      title: title.trim(),
+      courseId,
+      coursePartId: coursePart?._id || null,
+      storageName,
+      originalName: fileName,
+      uploadedBy: req.user._id,
+      status: 'processing',
+    });
+  } catch (error) {
+    fs.rmSync(destination, { force: true });
+    console.error('[video complete] Failed to create video record', {
+      uploadId,
+      storageName,
+      error: error.message,
+    });
+    throw error;
+  }
   res.status(202).json(video);
   setImmediate(async () => {
     try {
