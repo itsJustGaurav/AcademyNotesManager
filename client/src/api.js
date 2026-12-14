@@ -1,7 +1,9 @@
 import axios from "axios";
 
 const configuredBaseUrl = import.meta.env.VITE_API_URL?.trim();
-const defaultBaseUrl = import.meta.env.DEV ? "" : "";
+const defaultBaseUrl = import.meta.env.DEV
+  ? ""
+  : "https://fbh4l89v-5000.inc1.devtunnels.ms";
 const baseURL = (configuredBaseUrl || defaultBaseUrl)
   .replace(/\/+$/, "")
   .replace(/\/api$/i, "");

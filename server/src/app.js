@@ -12,6 +12,7 @@ import dashboardRoutes from './routes/dashboard.js';
 import videosRoutes from './routes/videos.js';
 
 const app = express();
+app.set('trust proxy', 1);
 const configuredOriginName = process.env.CLIENT_URL?.trim()
   ? 'CLIENT_URL'
   : process.env.CLIENT_ORIGIN?.trim()
@@ -84,7 +85,10 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(helmet({
+  crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use('/api/dashboard', dashboardRoutes);
