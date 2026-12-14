@@ -15,6 +15,17 @@ services:
     rootDir: client
     buildCommand: npm run build
     staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: academy-notes-api
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: VITE_GOOGLE_CLIENT_ID
+        fromService:
+          type: web
+          name: academy-notes-api
+          envVarKey: GOOGLE_CLIENT_ID
     headers:
       - path: /*
         name: Cross-Origin-Opener-Policy

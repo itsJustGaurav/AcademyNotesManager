@@ -15,10 +15,10 @@ start-local-server.bat
 start-cloudflare-tunnel.bat
 ```
 
-Check the backend through `http://127.0.0.1:5000/api/health`. Copy the
-`https://*.trycloudflare.com` URL from the tunnel terminal and set the production
-frontend build to use that URL. Quick Tunnel URLs can change whenever the tunnel is
-restarted.
+Check the backend through `http://127.0.0.1:5000/api/health`. For production, use the
+backend's stable public URL as `VITE_API_URL`. A Cloudflare Quick Tunnel URL can be
+used temporarily, but it changes whenever the tunnel is restarted; update
+`VITE_API_URL` and rebuild/redeploy the frontend whenever it changes.
 
 Create two Render services from this repository:
 
@@ -28,9 +28,8 @@ Create two Render services from this repository:
 - Build command: `npm run build`
 - Publish directory: `dist`
 - Add a rewrite rule: source `/*`, destination `/index.html`, action `Rewrite`.
-- Set these environment variables before building:
-  - `VITE_API_URL`: backend service origin, for example `https://academy-notes-api.onrender.com` (do not include `/api`).
-  - `VITE_GOOGLE_CLIENT_ID`: Google OAuth Web client ID. Add the frontend's Render URL to its authorized JavaScript origins.
+- `render.yaml` supplies `VITE_API_URL` and `VITE_GOOGLE_CLIENT_ID` from the backend Render service. If configuring the frontend outside the Blueprint, set `VITE_API_URL` to the backend's stable public origin (do not include `/api`) and set `VITE_GOOGLE_CLIENT_ID` to the same Google OAuth Web client ID as the backend.
+- Add the frontend's Render URL to the Google OAuth Web client's authorized JavaScript origins.
 
 Vite embeds `VITE_*` values into the frontend build, so redeploy after changing them. Do not put database credentials or JWT secrets in frontend variables.
 

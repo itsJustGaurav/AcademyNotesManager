@@ -97,7 +97,10 @@ function Login({
     onSuccess: (response) => {
       void onSuccess(response.access_token);
     },
-    onError: () => setMessage("Google login failed"),
+    onError: () =>
+      setMessage(
+        "Google sign-in did not complete. Check the popup and OAuth client configuration.",
+      ),
   });
   useEffect(() => {
     let active = true;
@@ -142,7 +145,13 @@ function Login({
       setUser(r.data.user);
       clearSessionNotice();
     } catch (e) {
-      setMessage(e.response?.data?.message || "Login failed");
+      const responseMessage = e.response?.data?.message;
+      setMessage(
+        responseMessage ||
+          (e.request
+            ? "Unable to reach the login server. Check the API URL and server CORS settings."
+            : e.message || "Login failed"),
+      );
     }
   }
   return (
