@@ -5,6 +5,7 @@ import { configureMongoDns } from './config/mongoDns.js';
 import Session from './models/Session.js';
 import Note from './models/Note.js';
 import { migrateLegacyPdfs } from './storage/pdfStorage.js';
+import { ensureVideoStorage } from './storage/videoStorage.js';
 
 async function startServer() {
   const port = Number(process.env.PORT) || 5000;
@@ -12,6 +13,7 @@ async function startServer() {
   if (!mongoUri) throw new Error('MONGO_URI is required');
 
   configureMongoDns();
+  ensureVideoStorage();
   await mongoose.connect(mongoUri);
   const collectionName = Session.collection.collectionName;
   const collectionExists = await mongoose.connection.db

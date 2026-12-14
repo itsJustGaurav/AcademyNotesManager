@@ -2,18 +2,60 @@ import { Router } from 'express';
 import multer from 'multer';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Course from '../models/Course.js';
 import Note from '../models/Note.js';
 import Session from '../models/Session.js';
 import Announcement from '../models/Announcement.js';
+import Video from '../models/Video.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { deletePdf, storePdf } from '../storage/pdfStorage.js';
+import { ensureVideoStorage, transcodeVideo, deleteVideoFiles, videoUploadDir } from '../storage/videoStorage.js';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits:{ fileSize: 25*1024*1024 }, fileFilter: (_,f,cb) => cb(null, f.mimetype === 'application/pdf' && path.extname(f.originalname).toLowerCase()==='.pdf') });
+const videoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_, __, cb) => {
+      try { ensureVideoStorage(); cb(null, videoUploadDir); }
+      catch (error) { cb(error); }
+    },
+    filename: (_, file, cb) => cb(null, `${crypto.randomUUID()}${path.extname(file.originalname).toLowerCase()}`),
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 * 1024 },
+  fileFilter: (_, file, cb) => {
+    const allowedMimeTypes = [
+      'video/mp4',
+      'video/x-matroska',
+      'video/quicktime',
+      'video/x-msvideo',
+      'video/webm',
+      'application/octet-stream',
+    ];
+    const allowedExtensions = ['.mp4', '.mkv', '.mov', '.avi', '.webm'];
+    const hasAllowedExtension = allowedExtensions.includes(
+      path.extname(file.originalname).toLowerCase(),
+    );
+    if (allowedMimeTypes.includes(file.mimetype) && hasAllowedExtension) {
+      cb(null, true);
+    } else {
+      cb(new Error('Upload a supported video file'));
+    }
+  },
+});
+
+const videoChunkUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 6 * 1024 * 1024 },
+});
+
+function getVideoChunkDir(uploadId) {
+  return path.join(videoUploadDir, '.chunks', uploadId);
+}
+
 router.use(requireAuth, requireAdmin);
 router.get('/students', asyncHandler(async (_,res) => res.json(await User.find({ role:'student' }).populate('selectedCourse','courseName parts').sort({createdAt:-1}))));
 router.get('/announcements', asyncHandler(async (_,res) => res.json(await Announcement.find().populate('courseId','courseName').sort({createdAt:-1}))));
@@ -311,4 +353,167 @@ router.delete('/notes/:id', asyncHandler(async (req,res) => {
 router.get('/sessions', asyncHandler(async(_,res)=>res.json(await Session.find({expiresAt:{$gt:new Date()}}).populate('userId','name email status').select('userId deviceId lastActive expiresAt'))));
 router.delete('/sessions/:userId',asyncHandler(async(req,res)=>{await Session.deleteMany({userId:req.params.userId});res.json({ok:true});}));
 router.post('/notes/:id/unpublish',asyncHandler(async(req,res)=>{const n=await Note.findByIdAndUpdate(req.params.id,{isPublished:false},{new:true});if(!n)return res.status(404).json({message:'Not found'});res.json(n);}));
+router.post('/videos/chunks', videoChunkUpload.single('chunk'), asyncHandler(async (req, res) => {
+  const { uploadId, chunkIndex, chunkCount } = req.body;
+  if (!/^[a-zA-Z0-9-]{36}$/.test(uploadId || '') ||
+      !/^\d+$/.test(chunkIndex || '') ||
+      !/^\d+$/.test(chunkCount || '') ||
+      !req.file) {
+    return res.status(400).json({ message: 'Invalid video chunk' });
+  }
+
+  const index = Number(chunkIndex);
+  const count = Number(chunkCount);
+  if (index < 0 || index >= count || count < 1 || count > 2000) {
+    return res.status(400).json({ message: 'Invalid video chunk range' });
+  }
+
+  const chunkDir = getVideoChunkDir(uploadId);
+  fs.mkdirSync(chunkDir, { recursive: true });
+  fs.writeFileSync(path.join(chunkDir, String(index).padStart(6, '0')), req.file.buffer);
+  res.json({ ok: true, chunkIndex: index });
+}));
+
+router.post('/videos/complete', asyncHandler(async (req, res) => {
+  const { uploadId, chunkCount, title, courseId, coursePartId, fileName } = req.body;
+  if (!/^[a-zA-Z0-9-]{36}$/.test(uploadId || '') ||
+      !Number.isInteger(chunkCount) ||
+      chunkCount < 1 ||
+      chunkCount > 2000) {
+    return res.status(400).json({ message: 'Invalid completed upload' });
+  }
+
+  const course = await Course.findById(courseId);
+  if (!title?.trim() || !course) {
+    return res.status(400).json({ message: 'Title and valid course required' });
+  }
+
+  let coursePart = null;
+  if (coursePartId) {
+    coursePart = course.parts.id(coursePartId);
+    if (!coursePart) {
+      return res.status(400).json({ message: 'Invalid course part' });
+    }
+  }
+
+  const chunkDir = getVideoChunkDir(uploadId);
+  if (!fs.existsSync(chunkDir)) {
+    return res.status(400).json({ message: 'Uploaded chunks not found' });
+  }
+
+  for (let index = 0; index < chunkCount; index += 1) {
+    if (!fs.existsSync(path.join(chunkDir, String(index).padStart(6, '0')))) {
+      return res.status(400).json({ message: `Missing video chunk ${index + 1}` });
+    }
+  }
+
+  ensureVideoStorage();
+  const extension = path.extname(fileName || '').toLowerCase();
+  if (!['.mp4', '.mkv', '.mov', '.avi', '.webm'].includes(extension)) {
+    fs.rmSync(chunkDir, { recursive: true, force: true });
+    return res.status(400).json({ message: 'Upload a supported video file' });
+  }
+
+  const storageName = `${crypto.randomUUID()}${extension}`;
+  const destination = path.join(videoUploadDir, storageName);
+  fs.writeFileSync(destination, '');
+  for (let index = 0; index < chunkCount; index += 1) {
+    const chunkPath = path.join(chunkDir, String(index).padStart(6, '0'));
+    fs.appendFileSync(destination, fs.readFileSync(chunkPath));
+  }
+  fs.rmSync(chunkDir, { recursive: true, force: true });
+
+  const video = await Video.create({
+    title: title.trim(),
+    courseId,
+    coursePartId: coursePart?._id || null,
+    storageName,
+    originalName: fileName,
+    uploadedBy: req.user._id,
+    status: 'processing',
+  });
+  res.status(202).json(video);
+  setImmediate(async () => {
+    try {
+      await transcodeVideo(video.storageName);
+      await Video.updateOne({ _id: video._id }, { $set: { status: 'ready', errorMessage: null } });
+    } catch (error) {
+      await Video.updateOne({ _id: video._id }, {
+        $set: { status: 'failed', errorMessage: error.message?.slice(0, 1000) || 'Video processing failed' },
+      });
+    }
+  });
+}));
+
+router.post('/videos', videoUpload.single('video'), asyncHandler(async (req, res) => {
+  if (!req.file) return res.status(400).json({ message: 'Video required' });
+  const { title, courseId, coursePartId } = req.body;
+  const course = await Course.findById(courseId);
+  if (!title?.trim() || !course) {
+    deleteVideoFiles(req.file.filename);
+    return res.status(400).json({ message: 'Title and valid course required' });
+  }
+  let coursePart = null;
+  if (coursePartId) {
+    coursePart = course.parts.id(coursePartId);
+    if (!coursePart) {
+      deleteVideoFiles(req.file.filename);
+      return res.status(400).json({ message: 'Invalid course part' });
+    }
+  }
+  const video = await Video.create({
+    title: title.trim(),
+    courseId,
+    coursePartId: coursePart?._id || null,
+    storageName: req.file.filename,
+    originalName: req.file.originalname,
+    uploadedBy: req.user._id,
+    status: 'processing',
+  });
+  res.status(202).json(video);
+  setImmediate(async () => {
+    try {
+      await transcodeVideo(video.storageName);
+      await Video.updateOne({ _id: video._id }, { $set: { status: 'ready', errorMessage: null } });
+    } catch (error) {
+      await Video.updateOne({ _id: video._id }, {
+        $set: { status: 'failed', errorMessage: error.message?.slice(0, 1000) || 'Video processing failed' },
+      });
+    }
+  });
+}));
+router.patch('/videos/:id', asyncHandler(async (req, res) => {
+  const video = await Video.findById(req.params.id);
+  if (!video) return res.status(404).json({ message: 'Video not found' });
+  const { title, courseId, coursePartId, isPublished } = req.body;
+  if (title !== undefined) {
+    if (!title.trim()) return res.status(400).json({ message: 'Title required' });
+    video.title = title.trim();
+  }
+  if (courseId !== undefined) {
+    const course = await Course.findById(courseId);
+    if (!course) return res.status(400).json({ message: 'Invalid course' });
+    video.courseId = course._id;
+  }
+  if (coursePartId !== undefined) {
+    const course = await Course.findById(video.courseId);
+    if (coursePartId) {
+      const part = course?.parts.id(coursePartId);
+      if (!part) return res.status(400).json({ message: 'Invalid course part' });
+      video.coursePartId = part._id;
+    } else {
+      video.coursePartId = null;
+    }
+  }
+  if (isPublished !== undefined) video.isPublished = Boolean(isPublished);
+  await video.save();
+  res.json(video);
+}));
+router.delete('/videos/:id', asyncHandler(async (req, res) => {
+  const video = await Video.findById(req.params.id);
+  if (!video) return res.status(404).json({ message: 'Video not found' });
+  deleteVideoFiles(video.storageName);
+  await video.deleteOne();
+  res.json({ ok: true });
+}));
 export default router;

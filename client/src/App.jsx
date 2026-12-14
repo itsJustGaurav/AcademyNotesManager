@@ -1,10 +1,12 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useGoogleLogin } from "@react-oauth/google";
 import { BrowserRouter, Routes, Route, Navigate, Link } from "react-router-dom";
-import { api } from "./api.js";
+import { api, apiConfigError } from "./api.js";
 
 const SecureViewer = lazy(() => import("./components/SecureViewer.jsx"));
+const VideoViewer = lazy(() => import("./components/VideoViewer.jsx"));
 const MAX_PDF_SIZE = 25 * 1024 * 1024;
+const MAX_VIDEO_SIZE = 5 * 1024 * 1024 * 1024;
 
 function getSavedTheme() {
   const savedTheme =
@@ -211,12 +213,16 @@ function Login({
 }
 function Dashboard({ user, setUser, theme, onToggleTheme }) {
   const [notes, setNotes] = useState([]);
+  const [videos, setVideos] = useState([]);
   const [courses, setCourses] = useState([]);
   const [students, setStudents] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [msg, setMsg] = useState("");
   const [refreshingAdminData, setRefreshingAdminData] = useState(false);
   const [activeNote, setActiveNote] = useState(null);
+  const [activeVideo, setActiveVideo] = useState(null);
+  const [videoFile, setVideoFile] = useState(null);
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
   const [section, setSection] = useState("overview");
   const [studentCourse, setStudentCourse] = useState("");
   const [courseName, setCourseName] = useState("");
@@ -245,8 +251,12 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
   const [announcementHighlighted, setAnnouncementHighlighted] = useState(false);
   const load = async () => {
     try {
-      const response = await api.get("/api/notes");
-      setNotes(response.data);
+      const [notesResponse, videosResponse] = await Promise.all([
+        api.get("/api/notes"),
+        api.get("/api/videos"),
+      ]);
+      setNotes(notesResponse.data);
+      setVideos(videosResponse.data);
       return true;
     } catch (e) {
       setMsg(e.response?.data?.message || "Unable to load notes");
@@ -266,6 +276,7 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     try {
       const { data } = await api.get("/api/dashboard");
       setNotes(data.notes);
+      setVideos(data.videos || []);
       setAnnouncements(data.announcements);
       if (user.role === "admin") {
         setStudents(data.students);
@@ -615,6 +626,68 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
   async function view(note) {
     setActiveNote(note);
   }
+  function chooseVideo(file) {
+    if (!file) return;
+    if (file.size > MAX_VIDEO_SIZE) {
+      setVideoFile(null);
+      setMsg("Video must be 5 GB or smaller");
+      return;
+    }
+    setVideoFile(file);
+    setMsg("");
+  }
+  async function uploadVideo(e) {
+    e.preventDefault();
+    if (!videoFile || isUploadingVideo) return;
+    setIsUploadingVideo(true);
+    setUploadProgress(0);
+    try {
+      const chunkSize = 4 * 1024 * 1024;
+      const uploadId = crypto.randomUUID();
+      const chunkCount = Math.ceil(videoFile.size / chunkSize);
+
+      for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex += 1) {
+        const start = chunkIndex * chunkSize;
+        const chunk = videoFile.slice(start, Math.min(start + chunkSize, videoFile.size));
+        const fd = new FormData();
+        fd.append("uploadId", uploadId);
+        fd.append("chunkIndex", String(chunkIndex));
+        fd.append("chunkCount", String(chunkCount));
+        fd.append("chunk", chunk, `chunk-${chunkIndex}`);
+        await api.post("/api/admin/videos/chunks", fd);
+        setUploadProgress(Math.round(((chunkIndex + 1) / chunkCount) * 100));
+      }
+
+      await api.post("/api/admin/videos/complete", {
+        uploadId,
+        chunkCount,
+        title,
+        courseId,
+        coursePartId,
+        fileName: videoFile.name,
+      });
+      setTitle("");
+      setCoursePartId("");
+      setVideoFile(null);
+      await loadDashboardData();
+      setMsg("Video uploaded. HLS streaming is being prepared.");
+    } catch (e) {
+      setMsg(e.response?.data?.message || "Unable to upload video");
+    } finally {
+      setIsUploadingVideo(false);
+      setUploadProgress(0);
+    }
+  }
+  async function removeVideo(video) {
+    if (!confirm(`Delete video: ${video.title}?`)) return;
+    try {
+      await api.delete(`/api/admin/videos/${video._id}`);
+      await loadDashboardData();
+      setMsg("Video deleted");
+    } catch (e) {
+      setMsg(e.response?.data?.message || "Unable to delete video");
+    }
+  }
   const filteredStudents = students.filter(
     (student) =>
       !studentCourse || String(student.selectedCourse?._id) === studentCourse,
@@ -627,6 +700,7 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     ["students", "Students"],
     ["courses", "Courses"],
     ["notes", "Notes"],
+    ["videos", "Videos"],
     ["announcements", "Announcements"],
   ];
   const navigationIcons = {
@@ -637,6 +711,8 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
       "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z",
     notes:
       "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8m-8 4h8",
+    videos:
+      "M3 5h18v14H3zM10 9l5 3-5 3z",
     announcements:
       "M3 11v2a2 2 0 0 0 2 2h2l5 4V5l-5 4H5a2 2 0 0 0-2 2Zm9-2 8-4v12l-8-4m-5 6 1 3h3l-1-3",
   };
@@ -1261,6 +1337,38 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
             </div>
           )}
         </section>
+        <section className="card">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Fast adaptive streaming</p>
+              <h2>Videos</h2>
+            </div>
+          </div>
+          {videos.length === 0 ? (
+            <p className="empty-row">No videos have been published yet.</p>
+          ) : (
+            <div className="admin-list">
+              {videos.map((video) => (
+                <div className="admin-list-item" key={video._id}>
+                  <div>
+                    <strong>{video.title}</strong>
+                    <span className="table-secondary">
+                      {video.courseId?.courseName || "Course"}
+                      {video.status === "processing" ? " · Processing" : video.status === "failed" ? " · Failed" : " · Ready"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={video.status !== "ready"}
+                    onClick={() => setActiveVideo(video)}
+                  >
+                    Watch video
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
         {activeNote && (
           <Suspense fallback={<p role="status">Loading document viewer…</p>}>
             <SecureViewer
@@ -1269,6 +1377,11 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
               theme={theme}
               onToggleTheme={onToggleTheme}
             />
+          </Suspense>
+        )}
+        {activeVideo && (
+          <Suspense fallback={<p role="status">Loading video player…</p>}>
+            <VideoViewer video={activeVideo} onClose={() => setActiveVideo(null)} />
           </Suspense>
         )}
       </main>
@@ -1763,6 +1876,115 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
             </section>
           </>
         )}
+        {section === "videos" && (
+          <>
+            <section className="card">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">Learning materials</p>
+                  <h2>Upload video</h2>
+                </div>
+              </div>
+              <form className="admin-form" onSubmit={uploadVideo}>
+                <div className="note-upload-fields">
+                  <input
+                    placeholder="Video title"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    required
+                    disabled={isUploadingVideo}
+                  />
+                  <select
+                    value={courseId}
+                    onChange={(e) => { setCourseId(e.target.value); setCoursePartId(""); }}
+                    required
+                    disabled={isUploadingVideo}
+                  >
+                    <option value="">Choose course</option>
+                    {courses.map((course) => (
+                      <option value={course._id} key={course._id}>{course.courseName}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={coursePartId}
+                    onChange={(e) => setCoursePartId(e.target.value)}
+                    required={courseHasParts(courseId)}
+                    disabled={!courseId || isUploadingVideo}
+                  >
+                    <option value="">
+                      {courseHasParts(courseId) ? "Choose course part" : "All parts"}
+                    </option>
+                    {courseParts(courseId).map((part) => (
+                      <option key={part._id} value={part._id}>{part.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <label className={`pdf-dropzone ${videoFile ? "has-file" : ""}`}>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/x-matroska,video/quicktime,video/x-msvideo,video/webm"
+                    onChange={(e) => chooseVideo(e.target.files?.[0])}
+                    required
+                    disabled={isUploadingVideo}
+                  />
+                  <strong>{videoFile ? "Choose a different video" : "Choose a video"}</strong>
+                  <span className="small">MP4, MKV, MOV, AVI or WebM · up to 5 GB</span>
+                </label>
+                {videoFile && (
+                  <div className="pdf-selected-file">
+                    <div>
+                      <strong>{videoFile.name}</strong>
+                      <span className="small">{(videoFile.size / (1024 * 1024)).toFixed(2)} MB</span>
+                    </div>
+                  </div>
+                )}
+                {isUploadingVideo && (
+                  <div className="upload-progress" role="status">
+                    <progress max="100" value={uploadProgress}>{uploadProgress}%</progress>
+                  </div>
+                )}
+                <p className="small">Uploaded files stay on this PC/disk. FFmpeg creates 360p, 720p and 1080p HLS streams.</p>
+                <button
+                  type="submit"
+                  disabled={!videoFile || !title.trim() || !courseId || (courseHasParts(courseId) && !coursePartId) || isUploadingVideo}
+                >
+                  {isUploadingVideo ? "Uploading…" : "Upload video"}
+                </button>
+              </form>
+            </section>
+            <section className="card">
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">Published materials</p>
+                  <h2>Video management</h2>
+                </div>
+              </div>
+              <div className="admin-list">
+                {videos.map((video) => (
+                  <div className="admin-list-item" key={video._id}>
+                    <div>
+                      <strong>{video.title}</strong>
+                      <span className="table-secondary">
+                        {video.courseId?.courseName || "Course"} · {video.status}
+                      </span>
+                    </div>
+                    <div className="table-actions">
+                      <button
+                        type="button"
+                        disabled={video.status !== "ready"}
+                        onClick={() => setActiveVideo(video)}
+                      >
+                        Preview
+                      </button>
+                      <button type="button" className="danger" onClick={() => removeVideo(video)}>Delete</button>
+                    </div>
+                  </div>
+                ))}
+                {videos.length === 0 && <p className="empty-row">No videos uploaded yet.</p>}
+              </div>
+            </section>
+          </>
+        )}
         {section === "announcements" && (
           <>
             <section className="card">
@@ -1792,6 +2014,14 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
               onClose={() => setActiveNote(null)}
               theme={theme}
               onToggleTheme={onToggleTheme}
+            />
+          </Suspense>
+        )}
+        {activeVideo && (
+          <Suspense fallback={<p role="status">Loading video player…</p>}>
+            <VideoViewer
+              video={activeVideo}
+              onClose={() => setActiveVideo(null)}
             />
           </Suspense>
         )}
@@ -1833,6 +2063,16 @@ function App() {
       .catch(() => {})
       .finally(() => setChecking(false));
   }, []);
+  if (apiConfigError) {
+    return (
+      <main className="card account-status-card">
+        <Brand />
+        <h2>Frontend configuration required</h2>
+        <p>{apiConfigError}</p>
+        <p>Set VITE_API_URL to the backend origin and rebuild the frontend.</p>
+      </main>
+    );
+  }
   return (
     <BrowserRouter>
       {checking ? (

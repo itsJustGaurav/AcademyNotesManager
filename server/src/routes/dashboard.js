@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit';
 import Announcement from '../models/Announcement.js';
 import Course from '../models/Course.js';
 import Note from '../models/Note.js';
+import Video from '../models/Video.js';
 import User from '../models/User.js';
 import { requireAuth, requireApproved } from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
@@ -59,13 +60,16 @@ router.get('/', asyncHandler(async (req, res) => {
     noteQuery.select('title courseId coursePartId createdAt');
   }
 
-  const [notes, announcements] = await Promise.all([
+  const [notes, videos, announcements] = await Promise.all([
     noteQuery,
+    noteFilter
+      ? Video.find(noteFilter).populate('courseId', 'courseName parts')
+      : Promise.resolve([]),
     Announcement.find({ ...announcementFilter })
       .populate('courseId', 'courseName')
       .sort(isAdmin ? { createdAt: -1 } : { isHighlighted: -1, createdAt: -1 }),
   ]);
-  const data = { notes, announcements };
+  const data = { notes, videos, announcements };
 
   if (isAdmin) {
     [data.students, data.courses] = await Promise.all([

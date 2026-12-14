@@ -9,6 +9,7 @@ import notesRoutes from './routes/notes.js';
 import courseRoutes from './routes/courses.js';
 import announcementRoutes from './routes/announcements.js';
 import dashboardRoutes from './routes/dashboard.js';
+import videosRoutes from './routes/videos.js';
 
 const app = express();
 const configuredOriginName = process.env.CLIENT_URL?.trim()
@@ -57,7 +58,18 @@ console.info(`[CORS] Allowed origins: ${allowedOrigins.join(', ') || '(none)'}`)
 const corsOptions = {
   origin: (origin, callback) => {
     console.info(`[CORS] Incoming Origin: ${origin || '(none)'}`);
-    if (!origin || allowedOrigins.includes(origin)) {
+    let isLocalDevTunnel = false;
+    if (process.env.NODE_ENV !== 'production' && origin) {
+      try {
+        const originUrl = new URL(origin);
+        isLocalDevTunnel =
+          originUrl.protocol === 'https:' &&
+          originUrl.hostname.endsWith('.devtunnels.ms');
+      } catch {
+        isLocalDevTunnel = false;
+      }
+    }
+    if (!origin || allowedOrigins.includes(origin) || isLocalDevTunnel) {
       return callback(null, true);
     }
     console.warn(`[CORS] Rejected Origin: ${origin}; allowed: ${allowedOrigins.join(', ') || '(none)'}`);
@@ -81,6 +93,7 @@ app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/notes', notesRoutes);
+app.use('/api/videos', videosRoutes);
 app.use('/api/courses', courseRoutes);
 app.use('/api/announcements', announcementRoutes);
 app.use('/api', (_, res) => res.status(404).json({ message: 'API endpoint not found' }));

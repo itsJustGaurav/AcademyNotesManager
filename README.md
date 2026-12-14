@@ -33,6 +33,17 @@ Vite embeds `VITE_*` values into the frontend build, so redeploy after changing 
 
 The backend exposes `GET /api/health`. MongoDB must be reachable from the Render service through the Atlas network access configuration. PDF files are stored in the `academyPdfs` GridFS bucket in the same MongoDB database as application data. Existing files are migrated automatically at startup when they are present in `UPLOAD_DIR` (default: `server/private_uploads`); files already lost from ephemeral server storage cannot be migrated and must be uploaded again. MongoDB Atlas storage limits and billing apply.
 
+### Video hosting on a local PC
+
+The Videos feature stores uploaded source files and generated HLS segments on the PC running the backend.
+
+- Set `VIDEO_DIR` to a persistent external disk/folder, for example `D:\AcademyVideos`.
+- FFmpeg must be installed and available in `PATH`, or set `FFMPEG_PATH` to the FFmpeg executable.
+- Keep the backend process running continuously. The frontend can be hosted locally or through a tunnel/VPN.
+- Uploads are converted into 360p, 720p, and 1080p HLS streams. Processing continues in the background after the upload returns.
+- HLS playlist and segment requests require an approved authenticated session and verify course/course-part access.
+- Forward/route public traffic to the backend and frontend through a static IP, DDNS, reverse proxy, or tunnel. Your PC's internet speed and firewall/router determine student streaming speed.
+
 For local development, set `CLIENT_URL` (or `CLIENT_ORIGIN`) to `http://localhost:5174`, and run the frontend and backend from their respective directories with `npm run dev`. The frontend uses port `5174` from `client/.env` (`VITE_PORT=5174`).
 
 If the backend reports `querySrv ECONNREFUSED` for MongoDB while Windows can resolve the Atlas SRV record, set `MONGO_DNS_SERVERS` in the server environment to one or more comma-separated DNS resolver addresses available on your network. This overrides Node.js DNS for the backend and database seed scripts; leaving it unset uses the system default.
