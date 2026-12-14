@@ -1,10 +1,11 @@
 import axios from "axios";
 
-const configuredBaseUrl = import.meta.env.VITE_API_URL?.trim();
-const defaultBaseUrl = import.meta.env.DEV
-  ? ""
-  : "https://fbh4l89v-5000.inc1.devtunnels.ms";
-const baseURL = (configuredBaseUrl || defaultBaseUrl)
+const localBackendUrl =
+  "https://females-better-temperatures-cross.trycloudflare.com";
+const configuredBaseUrl = import.meta.env.DEV
+  ? import.meta.env.VITE_API_URL?.trim()
+  : localBackendUrl;
+const baseURL = configuredBaseUrl
   .replace(/\/+$/, "")
   .replace(/\/api$/i, "");
 
