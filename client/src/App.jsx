@@ -224,6 +224,7 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
   const [videoFile, setVideoFile] = useState(null);
   const [isUploadingVideo, setIsUploadingVideo] = useState(false);
   const [section, setSection] = useState("overview");
+  const [studentSection, setStudentSection] = useState("notes");
   const [studentCourse, setStudentCourse] = useState("");
   const [courseName, setCourseName] = useState("");
   const [coursePartName, setCoursePartName] = useState("");
@@ -245,6 +246,9 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
   const [notesFilterPartId, setNotesFilterPartId] = useState("");
   const uploadInProgress = useRef(false);
   const [editNote, setEditNote] = useState(null);
+  const [editVideo, setEditVideo] = useState(null);
+  const [editCourse, setEditCourse] = useState(null);
+  const [editCoursePart, setEditCoursePart] = useState(null);
   const [editAnnouncement, setEditAnnouncement] = useState(null);
   const [announcementCourse, setAnnouncementCourse] = useState("");
   const [announcementVisible, setAnnouncementVisible] = useState(true);
@@ -416,6 +420,34 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
       setMsg("Course added");
     } catch (e) {
       setMsg(e.response?.data?.message || "Unable to add course");
+    }
+  }
+  async function saveCourse(e) {
+    e.preventDefault();
+    try {
+      await api.patch(`/api/admin/courses/${editCourse._id}`, {
+        courseName: editCourse.courseName,
+        description: editCourse.description,
+      });
+      setEditCourse(null);
+      await loadDashboardData();
+      setMsg("Course details updated");
+    } catch (e) {
+      setMsg(e.response?.data?.message || "Unable to update course");
+    }
+  }
+  async function saveCoursePart(e) {
+    e.preventDefault();
+    try {
+      await api.patch(
+        `/api/admin/courses/${editCoursePart.courseId}/parts/${editCoursePart.partId}`,
+        { name: editCoursePart.name },
+      );
+      setEditCoursePart(null);
+      await loadDashboardData();
+      setMsg("Course part updated");
+    } catch (e) {
+      setMsg(e.response?.data?.message || "Unable to update course part");
     }
   }
   function courseHasParts(id) {
@@ -688,6 +720,28 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
       setMsg(e.response?.data?.message || "Unable to delete video");
     }
   }
+  async function saveVideo(e) {
+    e.preventDefault();
+    if (
+      !editVideo.courseId ||
+      (courseHasParts(editVideo.courseId) && !editVideo.coursePartId)
+    ) {
+      setMsg("Select a course and course part before saving");
+      return;
+    }
+    try {
+      await api.patch(`/api/admin/videos/${editVideo._id}`, {
+        title: editVideo.title,
+        courseId: editVideo.courseId,
+        coursePartId: editVideo.coursePartId,
+      });
+      setEditVideo(null);
+      await loadDashboardData();
+      setMsg("Video details updated");
+    } catch (e) {
+      setMsg(e.response?.data?.message || "Unable to update video");
+    }
+  }
   const filteredStudents = students.filter(
     (student) =>
       !studentCourse || String(student.selectedCourse?._id) === studentCourse,
@@ -911,6 +965,160 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
       </table>
     </div>
   );
+  const pendingStudentCards = (studentsToShow) => (
+    <div className="pending-student-grid">
+      {studentsToShow.map((student) => {
+        const assignedIds = [
+          ...(student.selectedCourseParts || []).map((id) => String(id)),
+          ...(student.selectedCoursePart
+            ? [String(student.selectedCoursePart)]
+            : []),
+        ];
+        const uniqueIds = [...new Set(assignedIds)];
+        const parts = courseParts(student.selectedCourse?._id);
+        const allPartsSelected =
+          parts.length > 0 &&
+          parts.every((part) => uniqueIds.includes(String(part._id)));
+
+        return (
+          <article className="pending-student-card" key={student._id}>
+            <div className="pending-student-header">
+              <div>
+                <strong>{student.name}</strong>
+                <span className="table-secondary">{student.email}</span>
+              </div>
+              <span className="status-badge status-pending">Pending</span>
+            </div>
+            <div className="pending-student-fields">
+              <label>
+                <span>Course</span>
+                <select
+                  aria-label={`Course for ${student.name}`}
+                  value={student.selectedCourse?._id || ""}
+                  onChange={(e) => assignCourse(student._id, e.target.value)}
+                >
+                  <option value="">Unassigned</option>
+                  {courses.map((course) => (
+                    <option key={course._id} value={course._id}>
+                      {course.courseName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="pending-student-parts">
+                <span>Course parts</span>
+                {parts.length > 0 ? (
+                  <details className="student-parts-dropdown">
+                    <summary>
+                      Select parts ({uniqueIds.length}/{parts.length})
+                    </summary>
+                    <div
+                      className="student-parts-menu"
+                      role="group"
+                      aria-label={`Course parts for ${student.name}`}
+                    >
+                      <label className="student-part-checkbox student-part-select-all">
+                        <input
+                          type="checkbox"
+                          checked={allPartsSelected}
+                          onChange={(e) => {
+                            const nextIds = e.target.checked
+                              ? parts.map((part) => String(part._id))
+                              : [];
+                            const currentActivePart = String(
+                              student.selectedCoursePart || "",
+                            );
+                            const activePart = e.target.checked
+                              ? nextIds.includes(currentActivePart)
+                                ? currentActivePart
+                                : nextIds[0] || ""
+                              : "";
+                            assignCourse(
+                              student._id,
+                              student.selectedCourse?._id || "",
+                              activePart,
+                              nextIds,
+                            );
+                          }}
+                        />
+                        <span>Select all</span>
+                      </label>
+                      {parts.map((part) => {
+                        const partId = String(part._id);
+                        const selected = uniqueIds.includes(partId);
+                        return (
+                          <label
+                            className={`student-part-checkbox ${selected ? "selected" : ""}`}
+                            key={part._id}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selected}
+                              onChange={(e) => {
+                                const nextIds = e.target.checked
+                                  ? [...new Set([...uniqueIds, partId])]
+                                  : uniqueIds.filter((id) => id !== partId);
+                                const activePart =
+                                  String(student.selectedCoursePart) === partId &&
+                                  !e.target.checked
+                                    ? nextIds[0] || ""
+                                    : student.selectedCoursePart ||
+                                      nextIds[0] ||
+                                      "";
+                                assignCourse(
+                                  student._id,
+                                  student.selectedCourse?._id || "",
+                                  activePart,
+                                  nextIds,
+                                );
+                              }}
+                            />
+                            <span>{part.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </details>
+                ) : (
+                  <span className="pending-no-parts">No parts available</span>
+                )}
+              </div>
+            </div>
+            <div className="table-actions pending-student-actions">
+              <button
+                type="button"
+                onClick={() =>
+                  status(
+                    student._id,
+                    "approved",
+                    student.selectedCourse?._id,
+                    student.selectedCoursePart,
+                    uniqueIds,
+                  )
+                }
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => status(student._id, "blocked")}
+              >
+                Block
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => deleteStudent(student)}
+              >
+                Delete
+              </button>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
   const courseList = (
     <div className="admin-list">
       {courses.map((course) => {
@@ -941,10 +1149,26 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                 </button>
                 <div>
                   <strong>{course.courseName}</strong>
+                  {course.description && (
+                    <span className="table-secondary">{course.description}</span>
+                  )}
                   <span className="table-secondary">{count} students</span>
                 </div>
               </div>
               <div className="table-actions">
+                <button
+                  type="button"
+                  className="button-secondary"
+                  onClick={() =>
+                    setEditCourse({
+                      _id: course._id,
+                      courseName: course.courseName,
+                      description: course.description || "",
+                    })
+                  }
+                >
+                  Edit details
+                </button>
                 <button
                   className="button-secondary"
                   onClick={() => {
@@ -959,19 +1183,96 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                 </button>
               </div>
             </div>
+            {editCourse?._id === course._id && (
+              <form className="admin-form course-edit-form" onSubmit={saveCourse}>
+                <input
+                  aria-label="Course name"
+                  value={editCourse.courseName}
+                  onChange={(e) =>
+                    setEditCourse({ ...editCourse, courseName: e.target.value })
+                  }
+                  required
+                />
+                <textarea
+                  aria-label="Course description"
+                  placeholder="Course description"
+                  value={editCourse.description}
+                  onChange={(e) =>
+                    setEditCourse({ ...editCourse, description: e.target.value })
+                  }
+                  rows={2}
+                />
+                <div className="table-actions">
+                  <button type="submit">Save details</button>
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    onClick={() => setEditCourse(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
             {expanded && (
               <div className="course-parts-panel">
                 {(course.parts || []).length ? (
                   course.parts.map((part) => (
                     <div className="course-part-row" key={part._id}>
-                      <span>{part.name}</span>
-                      <button
-                        type="button"
-                        className="danger"
-                        onClick={() => removeCoursePart(course, part)}
-                      >
-                        Delete
-                      </button>
+                      {editCoursePart?.courseId === course._id &&
+                      editCoursePart.partId === part._id ? (
+                        <form
+                          className="course-part-edit-form"
+                          onSubmit={saveCoursePart}
+                        >
+                          <input
+                            aria-label={`Part name for ${course.courseName}`}
+                            value={editCoursePart.name}
+                            onChange={(e) =>
+                              setEditCoursePart({
+                                ...editCoursePart,
+                                name: e.target.value,
+                              })
+                            }
+                            maxLength={100}
+                            required
+                          />
+                          <button type="submit">Save</button>
+                          <button
+                            type="button"
+                            className="button-secondary"
+                            onClick={() => setEditCoursePart(null)}
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      ) : (
+                        <>
+                          <span>{part.name}</span>
+                          <div className="table-actions">
+                            <button
+                              type="button"
+                              className="button-secondary"
+                              onClick={() =>
+                                setEditCoursePart({
+                                  courseId: course._id,
+                                  partId: part._id,
+                                  name: part.name,
+                                })
+                              }
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="danger"
+                              onClick={() => removeCoursePart(course, part)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </div>
                   ))
                 ) : (
@@ -1304,71 +1605,100 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
             </p>
           </section>
         )}
-        <section className="card">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">Your learning materials</p>
-              <h2>Notes</h2>
+        <nav className="student-section-nav" aria-label="Student learning sections">
+          <button
+            type="button"
+            className={studentSection === "notes" ? "active" : ""}
+            aria-current={studentSection === "notes" ? "page" : undefined}
+            onClick={() => setStudentSection("notes")}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8m-8 4h8" />
+            </svg>
+            Notes
+          </button>
+          <button
+            type="button"
+            className={studentSection === "videos" ? "active" : ""}
+            aria-current={studentSection === "videos" ? "page" : undefined}
+            onClick={() => setStudentSection("videos")}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="m10 9 5 3-5 3z" />
+            </svg>
+            Video Lectures
+          </button>
+        </nav>
+        {studentSection === "notes" && (
+          <section className="card">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">Your learning materials</p>
+                <h2>Notes</h2>
+              </div>
             </div>
-          </div>
-          {notes.length === 0 ? (
-            <p className="empty-row">No notes have been published yet.</p>
-          ) : (
-            <div className="admin-list">
-              {notes.map((note) => (
-                <div className="admin-list-item" key={note._id}>
-                  <div>
-                    <strong>{note.title}</strong>
-                    <span className="table-secondary">
-                      {note.courseId?.courseName || "Course"}
-                      {note.coursePartId
-                        ? ` · ${
-                            note.courseId?.parts?.find(
-                              (part) =>
-                                String(part._id) === String(note.coursePartId),
-                            )?.name || "Course part"
-                          }`
-                        : " · All parts"}
-                    </span>
+            {notes.length === 0 ? (
+              <p className="empty-row">No notes have been published yet.</p>
+            ) : (
+              <div className="admin-list">
+                {notes.map((note) => (
+                  <div className="admin-list-item" key={note._id}>
+                    <div>
+                      <strong>{note.title}</strong>
+                      <span className="table-secondary">
+                        {note.courseId?.courseName || "Course"}
+                        {note.coursePartId
+                          ? ` · ${
+                              note.courseId?.parts?.find(
+                                (part) =>
+                                  String(part._id) === String(note.coursePartId),
+                              )?.name || "Course part"
+                            }`
+                          : " · All parts"}
+                      </span>
+                    </div>
+                    <button onClick={() => view(note)}>Open notes</button>
                   </div>
-                  <button onClick={() => view(note)}>Open notes</button>
-                </div>
-              ))}
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+        {studentSection === "videos" && (
+          <section className="card">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">Fast adaptive streaming</p>
+                <h2>Video Lectures</h2>
+              </div>
             </div>
-          )}
-        </section>
-        <section className="card">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">Fast adaptive streaming</p>
-              <h2>Videos</h2>
-            </div>
-          </div>
-          {videos.length === 0 ? (
-            <p className="empty-row">No videos have been published yet.</p>
-          ) : (
-            <div className="admin-list">
-              {videos.map((video) => (
-                <div className="admin-list-item" key={video._id}>
-                  <div>
-                    <strong>{video.title}</strong>
-                    <span className="table-secondary">
-                      {video.courseId?.courseName || "Course"}
-                      {video.status === "processing" ? " · Processing" : video.status === "failed" ? " · Failed" : " · Ready"}
-                    </span>
+            {videos.length === 0 ? (
+              <p className="empty-row">No videos have been published yet.</p>
+            ) : (
+              <div className="admin-list">
+                {videos.map((video) => (
+                  <div className="admin-list-item" key={video._id}>
+                    <div>
+                      <strong>{video.title}</strong>
+                      <span className="table-secondary">
+                        {video.courseId?.courseName || "Course"}
+                        {video.status === "processing" ? " · Processing" : video.status === "failed" ? " · Failed" : " · Ready"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={video.status !== "ready"}
+                      onClick={() => setActiveVideo(video)}
+                    >
+                      Watch video
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    disabled={video.status !== "ready"}
-                    onClick={() => setActiveVideo(video)}
-                  >
-                    Watch video
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
         {activeNote && (
           <Suspense fallback={<p role="status">Loading document viewer…</p>}>
             <SecureViewer
@@ -1559,6 +1889,18 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                   <strong>{notes.length}</strong>
                 </div>
               </article>
+              <article className="admin-stat-card">
+                <span className="admin-stat-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <rect x="3" y="5" width="18" height="14" rx="2" />
+                    <path d="m10 9 5 3-5 3z" />
+                  </svg>
+                </span>
+                <div className="admin-stat-copy">
+                  <span>Published videos</span>
+                  <strong>{videos.length}</strong>
+                </div>
+              </article>
             </section>
             <section className="card">
               <div className="section-heading">
@@ -1575,7 +1917,7 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
               </div>
               {students.filter((student) => student.status === "pending")
                 .length ? (
-                studentTable(
+                pendingStudentCards(
                   students.filter((student) => student.status === "pending"),
                 )
               ) : (
@@ -1961,23 +2303,104 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
               </div>
               <div className="admin-list">
                 {videos.map((video) => (
-                  <div className="admin-list-item" key={video._id}>
-                    <div>
-                      <strong>{video.title}</strong>
-                      <span className="table-secondary">
-                        {video.courseId?.courseName || "Course"} · {video.status}
-                      </span>
+                  <div className="video-management-item" key={video._id}>
+                    <div className="admin-list-item">
+                      <div>
+                        <strong>{video.title}</strong>
+                        <span className="table-secondary">
+                          {video.courseId?.courseName || "Course"} · {video.status}
+                        </span>
+                      </div>
+                      <div className="table-actions">
+                        <button
+                          type="button"
+                          disabled={video.status !== "ready"}
+                          onClick={() => setActiveVideo(video)}
+                        >
+                          Preview
+                        </button>
+                        <button
+                          type="button"
+                          className="button-secondary"
+                          onClick={() =>
+                            setEditVideo({
+                              _id: video._id,
+                              title: video.title,
+                              courseId: video.courseId?._id || "",
+                              coursePartId: video.coursePartId || "",
+                            })
+                          }
+                        >
+                          Edit
+                        </button>
+                        <button type="button" className="danger" onClick={() => removeVideo(video)}>Delete</button>
+                      </div>
                     </div>
-                    <div className="table-actions">
-                      <button
-                        type="button"
-                        disabled={video.status !== "ready"}
-                        onClick={() => setActiveVideo(video)}
-                      >
-                        Preview
-                      </button>
-                      <button type="button" className="danger" onClick={() => removeVideo(video)}>Delete</button>
-                    </div>
+                    {editVideo?._id === video._id && (
+                      <form className="admin-form video-edit-form" onSubmit={saveVideo}>
+                        <input
+                          aria-label="Video title"
+                          value={editVideo.title}
+                          onChange={(e) =>
+                            setEditVideo({ ...editVideo, title: e.target.value })
+                          }
+                          maxLength={180}
+                          required
+                        />
+                        <select
+                          aria-label="Video course"
+                          value={editVideo.courseId}
+                          onChange={(e) =>
+                            setEditVideo({
+                              ...editVideo,
+                              courseId: e.target.value,
+                              coursePartId: "",
+                            })
+                          }
+                          required
+                        >
+                          <option value="">Choose course</option>
+                          {courses.map((course) => (
+                            <option key={course._id} value={course._id}>
+                              {course.courseName}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="Video course part"
+                          value={editVideo.coursePartId}
+                          onChange={(e) =>
+                            setEditVideo({
+                              ...editVideo,
+                              coursePartId: e.target.value,
+                            })
+                          }
+                          required={courseHasParts(editVideo.courseId)}
+                          disabled={!editVideo.courseId}
+                        >
+                          <option value="">
+                            {courseHasParts(editVideo.courseId)
+                              ? "Choose course part"
+                              : "All parts"}
+                          </option>
+                          {courseParts(editVideo.courseId).map((part) => (
+                            <option key={part._id} value={part._id}>
+                              {part.name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="table-actions">
+                          <button type="submit">Save changes</button>
+                          <button
+                            type="button"
+                            className="button-secondary"
+                            onClick={() => setEditVideo(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    )}
                   </div>
                 ))}
                 {videos.length === 0 && <p className="empty-row">No videos uploaded yet.</p>}

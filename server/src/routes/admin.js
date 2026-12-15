@@ -271,6 +271,9 @@ router.patch('/courses/:id/parts/:partId', asyncHandler(async(req,res)=>{
   if(course.parts.some(item=>String(item._id)!==String(part._id)&&item.name.toLowerCase()===name.toLowerCase())){
     return res.status(409).json({message:'This part already exists in the course'});
   }
+  if(course.parts.some(item=>String(item._id)!==String(part._id)&&item.name.toLowerCase()===name.toLowerCase())){
+    return res.status(409).json({message:'This part already exists in the course'});
+  }
   part.name=name;
   await course.save();
   res.json(course);
@@ -280,19 +283,24 @@ router.delete('/courses/:id/parts/:partId', asyncHandler(async(req,res)=>{
   if(!course)return res.status(404).json({message:'Course not found'});
   const part=course.parts.id(req.params.partId);
   if(!part)return res.status(404).json({message:'Course part not found'});
-  const [students,notes]=await Promise.all([
+  const [students,notes,videos]=await Promise.all([
     User.countDocuments({selectedCoursePart:part._id}),
-    Note.countDocuments({coursePartId:part._id})
+    Note.countDocuments({coursePartId:part._id}),
+    Video.countDocuments({coursePartId:part._id})
   ]);
-  if(students||notes)return res.status(409).json({message:`Part cannot be deleted: ${students} student(s) and ${notes} note(s) linked.`});
+  if(students||notes||videos)return res.status(409).json({message:`Part cannot be deleted: ${students} student(s), ${notes} note(s), and ${videos} video(s) linked.`});
   course.parts.pull(part._id);
   await course.save();
   res.json(course);
 }));
 router.delete('/courses/:id',asyncHandler(async(req,res)=>{
   const course=await Course.findById(req.params.id);if(!course)return res.status(404).json({message:'Course not found'});
-  const [students,notes]=await Promise.all([User.countDocuments({selectedCourse:course._id}),Note.countDocuments({courseId:course._id})]);
-  if(students||notes)return res.status(409).json({message:`Course cannot be deleted: ${students} student(s) and ${notes} note(s) linked. Reassign/remove these first.`});
+  const [students,notes,videos]=await Promise.all([
+    User.countDocuments({selectedCourse:course._id}),
+    Note.countDocuments({courseId:course._id}),
+    Video.countDocuments({courseId:course._id})
+  ]);
+  if(students||notes||videos)return res.status(409).json({message:`Course cannot be deleted: ${students} student(s), ${notes} note(s), and ${videos} video(s) linked. Reassign/remove these first.`});
   await course.deleteOne();res.json({ok:true});
 }));
 router.post('/notes', upload.single('pdf'), asyncHandler(async (req,res) => {
