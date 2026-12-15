@@ -19,9 +19,15 @@ services:
     staticPublishPath: dist
     envVars:
       - key: VITE_API_URL
-        value: https://academy-notes-api.onrender.com
+        fromService:
+          type: web
+          name: academy-notes-api
+          envVarKey: RENDER_EXTERNAL_URL
       - key: VITE_GOOGLE_CLIENT_ID
-        value: 701559633672-nr2l03i3s0kjoo9sr6ql2h9oj5c387a3.apps.googleusercontent.com
+        fromService:
+          type: web
+          name: academy-notes-api
+          envVarKey: GOOGLE_CLIENT_ID
     routes:
       - type: rewrite
         source: /*

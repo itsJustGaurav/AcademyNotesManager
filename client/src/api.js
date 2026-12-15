@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const configuredBaseUrl = import.meta.env.VITE_API_URL?.trim();
+const configuredBaseUrl = import.meta.env.VITE_API_URL?.trim() ?? "";
 const baseURL = configuredBaseUrl
   ? configuredBaseUrl
       .replace(/\/+$/, "")

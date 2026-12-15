@@ -8,11 +8,12 @@ pdfjsLib.GlobalWorkerOptions.workerSrc=workerSrc;
 
 export default function SecureViewer({note,onClose,theme='light',onToggleTheme}) {
  const canvasRef=useRef(null), containerRef=useRef(null), stageRef=useRef(null);
- const [watermark,setWatermark]=useState(null), [pageCount,setPageCount]=useState(0), [page,setPage]=useState(1), [busy,setBusy]=useState(true), [hidden,setHidden]=useState(false),[err,setErr]=useState('');
+ const [watermark,setWatermark]=useState(null), [pageCount,setPageCount]=useState(0), [page,setPage]=useState(1), [pageInput,setPageInput]=useState('1'), [busy,setBusy]=useState(true), [hidden,setHidden]=useState(false),[err,setErr]=useState('');
  const [pdf,setPdf]=useState(null);
  const [stageWidth,setStageWidth]=useState(0);
  useEffect(()=>{
    let cancelled=false,doc=null;
+   setBusy(true);setErr('');setPage(1);setPageInput('1');setPageCount(0);setPdf(null);
    (async()=>{
      try{
        const wm=await api.get(`/api/notes/${note._id}/watermark`);
@@ -26,6 +27,12 @@ export default function SecureViewer({note,onClose,theme='light',onToggleTheme})
    })();
    return ()=>{cancelled=true;doc?.destroy?.();};
  },[note._id]);
+ useEffect(()=>setPageInput(String(page)),[page]);
+ function jumpToPage(event) {
+   event.preventDefault();
+   const nextPage=Number(pageInput);
+   if(Number.isInteger(nextPage)&&nextPage>=1&&nextPage<=pageCount)setPage(nextPage);
+ }
  useEffect(()=>{
    const stage=stageRef.current;
    if(!stage)return;
@@ -62,7 +69,7 @@ export default function SecureViewer({note,onClose,theme='light',onToggleTheme})
    return()=>{document.removeEventListener('visibilitychange',onVisibility);document.removeEventListener('keydown',onKey);containerRef.current?.removeEventListener('contextmenu',onContext);};
  },[]);
  return <div className="sv-modal" ref={containerRef} role="dialog" aria-modal="true">
-   <div className="sv-toolbar"><strong>{note.title}</strong><div>{onToggleTheme&&<button className="sv-theme-toggle" onClick={onToggleTheme}>{theme==='dark'?'Light theme':'Dark theme'}</button>}<button className="sv-nav-button" disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Prev</button><span>{page} / {pageCount||'—'}</span><button className="sv-nav-button" disabled={page>=pageCount} onClick={()=>setPage(p=>p+1)}>Next</button><button className="sv-close" onClick={onClose}>Close</button></div></div>
+   <div className="sv-toolbar"><strong>{note.title}</strong><div>{onToggleTheme&&<button className="sv-theme-toggle" onClick={onToggleTheme}>{theme==='dark'?'Light theme':'Dark theme'}</button>}<button className="sv-nav-button" disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Prev</button><form className="sv-page-nav" onSubmit={jumpToPage}><label htmlFor="sv-page-number">Page</label><input id="sv-page-number" className="sv-page-input" type="number" min="1" max={pageCount||undefined} step="1" required value={pageInput} disabled={!pageCount} onChange={event=>setPageInput(event.target.value)} /><span>of {pageCount||'—'}</span><button type="submit" disabled={!pageCount}>Go</button></form><button className="sv-nav-button" disabled={page>=pageCount} onClick={()=>setPage(p=>p+1)}>Next</button><button className="sv-close" onClick={onClose}>Close</button></div></div>
    {busy&&<p>Loading document…</p>}{err&&<p className="sv-error">{err}</p>}
    <div className="sv-stage" ref={stageRef}>
      {hidden&&<div className="sv-blur"><strong>Viewer paused</strong><span>Return to the document window.</span></div>}

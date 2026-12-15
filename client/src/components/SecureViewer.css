@@ -1,6 +1,10 @@
 .sv-modal{position:fixed;inset:0;background:#111827;z-index:10000;color:#f9fafb;display:flex;flex-direction:column;padding:10px;overflow:auto}
 .sv-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px}
 .sv-toolbar>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sv-page-nav{display:flex;align-items:center;gap:6px;margin:0}
+.sv-page-nav label,.sv-page-nav span{white-space:nowrap}
+.sv-toolbar .sv-page-input{box-sizing:border-box;width:4.5rem;padding:6px;border:1px solid #94a3b8;border-radius:6px;background:#fff;color:#111827;text-align:center}
+.sv-toolbar .sv-page-input:focus-visible{outline:2px solid #fbcd17;outline-offset:2px}
 .sv-toolbar button{background:#334155;color:#f9fafb}
 .sv-toolbar button:disabled{background:#475569;color:#f9fafb;opacity:1}
 .sv-toolbar .sv-nav-button:not(:disabled):hover{border-color:#fbcd17;background:#fbcd17;color:#0f172a}
