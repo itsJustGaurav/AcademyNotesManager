@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import multer from 'multer';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -50,6 +51,11 @@ const videoUpload = multer({
 const videoChunkUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 6 * 1024 * 1024 },
+});
+const videoChunkRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 1500,
+  keyGenerator: (req) => req.user._id.toString(),
 });
 
 function getVideoChunkDir(uploadId) {
@@ -361,7 +367,7 @@ router.delete('/notes/:id', asyncHandler(async (req,res) => {
 router.get('/sessions', asyncHandler(async(_,res)=>res.json(await Session.find({expiresAt:{$gt:new Date()}}).populate('userId','name email status').select('userId deviceId lastActive expiresAt'))));
 router.delete('/sessions/:userId',asyncHandler(async(req,res)=>{await Session.deleteMany({userId:req.params.userId});res.json({ok:true});}));
 router.post('/notes/:id/unpublish',asyncHandler(async(req,res)=>{const n=await Note.findByIdAndUpdate(req.params.id,{isPublished:false},{new:true});if(!n)return res.status(404).json({message:'Not found'});res.json(n);}));
-router.post('/videos/chunks', videoChunkUpload.single('chunk'), asyncHandler(async (req, res) => {
+router.post('/videos/chunks', videoChunkRateLimit, videoChunkUpload.single('chunk'), asyncHandler(async (req, res) => {
   const { uploadId, chunkIndex, chunkCount } = req.body;
   if (!/^[a-zA-Z0-9-]{36}$/.test(uploadId || '') ||
       !/^\d+$/.test(chunkIndex || '') ||

@@ -85,6 +85,7 @@ const corsOptions = {
   },
   methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
+  exposedHeaders: ['Retry-After'],
   credentials: true,
 };
 
@@ -96,7 +97,13 @@ app.use(helmet({
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use('/api/dashboard', dashboardRoutes);
-app.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 300 }));
+app.use(rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  skip: (req) =>
+    req.path === '/api/admin/videos/chunks' ||
+    req.path.startsWith('/api/videos/'),
+}));
 app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import path from 'node:path';
 import fs from 'node:fs';
 import Video from '../models/Video.js';
@@ -8,6 +9,11 @@ import { videoUploadDir } from '../storage/videoStorage.js';
 
 const router = Router();
 router.use(requireAuth, requireApproved);
+router.use(rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 2400,
+  keyGenerator: (req) => req.user._id.toString(),
+}));
 
 async function findAuthorizedVideo(req, res) {
   const video = await Video.findById(req.params.id);

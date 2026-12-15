@@ -105,22 +105,36 @@ function Login({
   useEffect(() => {
     let active = true;
     let retryTimeout;
+    let retryAttempt = 0;
     const loadCourses = async () => {
       try {
         const response = await api.get("/api/courses");
         if (!active) return;
+        retryAttempt = 0;
         setCourses(response.data);
         setMessage((current) =>
           current === "API unavailable. Retrying…" ? "" : current,
         );
-      } catch {
+      } catch (error) {
         if (!active) return;
         setMessage((current) =>
           current && current !== "API unavailable. Retrying…"
             ? current
             : "API unavailable. Retrying…",
         );
-        retryTimeout = window.setTimeout(loadCourses, 2000);
+        const backoffDelay = Math.min(30_000, 2000 * 2 ** retryAttempt);
+        retryAttempt = Math.min(retryAttempt + 1, 4);
+        const retryAfter = error.response?.headers?.["retry-after"];
+        const retryAfterSeconds = Number(retryAfter);
+        const retryAfterDelay = Number.isFinite(retryAfterSeconds)
+          ? retryAfterSeconds * 1000
+          : retryAfter
+            ? Math.max(0, Date.parse(retryAfter) - Date.now())
+            : 0;
+        retryTimeout = window.setTimeout(
+          loadCourses,
+          Math.max(backoffDelay, retryAfterDelay || 0),
+        );
       }
     };
 
