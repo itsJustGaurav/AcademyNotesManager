@@ -7,7 +7,10 @@ import Note from './models/Note.js';
 import Video from './models/Video.js';
 import { migrateLegacyPdfs } from './storage/pdfStorage.js';
 import { ensureVideoStorage } from './storage/videoStorage.js';
-import { recoverPendingVideoProcessing } from './storage/videoProcessing.js';
+import {
+  closeVideoQueue,
+  recoverPendingVideoProcessing,
+} from './storage/videoProcessing.js';
 
 async function startServer() {
   const port = Number(process.env.PORT) || 5000;
@@ -82,12 +85,34 @@ async function startServer() {
   server.on('error', async (error) => {
     console.error('HTTP server failed:', error);
     try {
+      await closeVideoQueue();
       await mongoose.disconnect();
     } catch (disconnectError) {
-      console.error('MongoDB disconnect failed after HTTP server error:', disconnectError);
+      console.error('API dependency shutdown failed after HTTP server error:', disconnectError);
     }
     process.exitCode = 1;
   });
+  let shuttingDown = false;
+  const shutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.info(`Received ${signal}; shutting down API`);
+    server.close(async (error) => {
+      if (error) {
+        console.error('HTTP server shutdown failed:', error);
+        process.exitCode = 1;
+      }
+      try {
+        await closeVideoQueue();
+        await mongoose.disconnect();
+      } catch (shutdownError) {
+        console.error('API dependency shutdown failed:', shutdownError);
+        process.exitCode = 1;
+      }
+    });
+  };
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
 }
 
 startServer().catch((error) => {

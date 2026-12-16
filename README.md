@@ -50,6 +50,18 @@ Vite embeds `VITE_*` values into the frontend build, so redeploy after changing 
 
 The backend exposes `GET /api/health`. MongoDB must be reachable from the Render service through the Atlas network access configuration. PDF files are stored in the `academyPdfs` GridFS bucket in the same MongoDB database as application data. Existing files are migrated automatically at startup when they are present in `UPLOAD_DIR` (default: `server/private_uploads`); files already lost from ephemeral server storage cannot be migrated and must be uploaded again. MongoDB Atlas storage limits and billing apply.
 
+### Docker Compose video queue
+
+The Docker Compose stack runs the frontend, API, Redis, and a separate BullMQ worker. The API and worker share a persistent Docker volume for uploaded chunks, source videos, and HLS output. Redis uses append-only persistence for queued jobs.
+
+1. Ensure `server/.env` exists and has the MongoDB, JWT, Google OAuth, admin email, and frontend origin values. Use `server/.env.example` as a template if needed; do not overwrite an existing secrets file.
+2. From the repository root, run `docker compose up --build -d`.
+3. Open the app at `http://localhost:5174`. Check services with `docker compose ps` and logs with `docker compose logs -f client api worker redis`.
+
+Completed chunk uploads are queued for transcoding. Failed jobs retry up to three times with exponential backoff; processing progress and final status are saved in MongoDB. The worker defaults to one video at a time; set `VIDEO_WORKER_CONCURRENCY` in the repository-root `.env` file or worker service to adjust it, keeping CPU and memory capacity in mind. `docker compose down` preserves both named volumes. Do not remove the volumes if you need to keep video files or queued Redis jobs.
+
+The Render Node service described above is still supported without Redis and keeps its in-process video processing behavior. Use the Compose stack when you need the persistent Redis queue and separate worker.
+
 ### Video hosting on a local PC
 
 The Videos feature stores uploaded source files and generated HLS segments on the PC running the backend.
