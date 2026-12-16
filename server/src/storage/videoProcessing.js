@@ -1,71 +1,14 @@
-import { Queue } from 'bullmq';
-import IORedis from 'ioredis';
 import Video from '../models/Video.js';
-import { createRedisConnectionOptions } from '../config/redisConnection.js';
 import { transcodeVideo } from './videoStorage.js';
 
-export const VIDEO_QUEUE_NAME = 'video-processing';
+let processingQueue = Promise.resolve();
+const scheduledVideoIds = new Set();
 
-const queueOptions = {
-  attempts: 3,
-  backoff: { type: 'exponential', delay: 5000 },
-  removeOnComplete: { age: 24 * 60 * 60, count: 1000 },
-  removeOnFail: { age: 7 * 24 * 60 * 60, count: 1000 },
-};
-const localScheduledVideoIds = new Set();
-let videoQueue;
-let queueRedisConnection;
-let localProcessingQueue = Promise.resolve();
-
-function getVideoQueue() {
-  if (!videoQueue) {
-    queueRedisConnection = new IORedis(createRedisConnectionOptions());
-    videoQueue = new Queue(VIDEO_QUEUE_NAME, {
-      connection: queueRedisConnection,
-      defaultJobOptions: queueOptions,
-    });
-  }
-  return videoQueue;
-}
-
-async function enqueueVideo(video, { force = false } = {}) {
-  const queue = getVideoQueue();
-  const jobId = String(video._id);
-  const existingJob = await queue.getJob(jobId);
-  if (existingJob) {
-    const state = await existingJob.getState();
-    if (['active', 'waiting', 'delayed', 'waiting-children', 'prioritized'].includes(state)) {
-      if (force) throw new Error('Video is already queued for processing');
-      return existingJob;
-    }
-    await existingJob.remove();
-  }
-
-  return queue.add(
-    'transcode-video',
-    { videoId: jobId },
-    { jobId },
-  );
-}
-
-export async function processVideoJob(jobOrVideo) {
-  const job = jobOrVideo?.data ? jobOrVideo : null;
-  const video = job
-    ? await Video.findById(job.data.videoId)
-    : jobOrVideo;
-  if (!video || video.status === 'ready') return;
-
+async function processVideo(video) {
   try {
     await Video.updateOne(
       { _id: video._id },
-      {
-        $set: {
-          status: 'processing',
-          processingProgress: 0,
-          processingStage: 'Starting video processing',
-          errorMessage: null,
-        },
-      },
+      { $set: { processingProgress: 0, processingStage: 'Starting video processing' } },
     );
     let lastReportedProgress = -1;
     let lastReportedStage = '';
@@ -73,84 +16,57 @@ export async function processVideoJob(jobOrVideo) {
       if (progress === lastReportedProgress && stage === lastReportedStage) return;
       lastReportedProgress = progress;
       lastReportedStage = stage;
-      await Promise.all([
-        job?.updateProgress(progress),
-        Video.updateOne(
-          { _id: video._id },
-          { $set: { processingProgress: progress, processingStage: stage } },
-        ),
-      ]);
+      await Video.updateOne(
+        { _id: video._id },
+        { $set: { processingProgress: progress, processingStage: stage } },
+      );
     });
     await Video.updateOne(
       { _id: video._id },
-      {
-        $set: {
-          status: 'ready',
-          processingProgress: 100,
-          processingStage: 'Ready',
-          errorMessage: null,
-        },
-      },
+      { $set: { status: 'ready', processingProgress: 100, processingStage: 'Ready', errorMessage: null } },
     );
   } catch (error) {
-    const attempts = Number(job?.opts.attempts) || 1;
-    const isFinalAttempt = !job || job.attemptsMade + 1 >= attempts;
-    await Video.updateOne(
-      { _id: video._id },
-      {
-        $set: {
-          status: isFinalAttempt ? 'failed' : 'processing',
-          processingStage: isFinalAttempt
-            ? 'Processing failed'
-            : `Retrying processing (${job.attemptsMade + 2}/${attempts})`,
-          errorMessage: error.message?.slice(0, 1000) || 'Video processing failed',
-        },
-      },
-    );
-    if (job) throw error;
     console.error('[video processing] Transcoding failed', {
       videoId: video._id,
       error,
     });
+    try {
+      await Video.updateOne(
+        { _id: video._id },
+        {
+          $set: {
+            status: 'failed',
+            processingStage: 'Processing failed',
+            errorMessage: error.message?.slice(0, 1000) || 'Video processing failed',
+          },
+        },
+      );
+    } catch (updateError) {
+      console.error('[video processing] Failed to save processing status', {
+        videoId: video._id,
+        error: updateError,
+      });
+    }
   }
 }
 
-function scheduleInProcess(video, { force = false } = {}) {
+export function scheduleVideoProcessing(video, options = {}) {
   const videoId = String(video._id);
-  if (localScheduledVideoIds.has(videoId) && !force) return;
-  localScheduledVideoIds.add(videoId);
+  if (scheduledVideoIds.has(videoId) && !options.force) return;
+  scheduledVideoIds.add(videoId);
 
-  localProcessingQueue = localProcessingQueue
-    .then(() => processVideoJob(video))
+  processingQueue = processingQueue
+    .then(() => processVideo(video))
     .catch((error) => {
       console.error('[video processing] Unexpected queue failure', {
         videoId,
         error,
       });
     })
-    .finally(() => localScheduledVideoIds.delete(videoId));
-}
-
-export async function scheduleVideoProcessing(video, options = {}) {
-  if (process.env.REDIS_URL) return enqueueVideo(video, options);
-  scheduleInProcess(video, options);
-  return null;
+    .finally(() => scheduledVideoIds.delete(videoId));
 }
 
 export async function recoverPendingVideoProcessing() {
-  const videos = await Video.find({ status: 'processing' }).select('_id storageName status');
-  if (process.env.REDIS_URL) {
-    const queue = getVideoQueue();
-    await queue.waitUntilReady();
-    for (const video of videos) await enqueueVideo(video);
-    return;
-  }
-  for (const video of videos) scheduleInProcess(video);
-}
-
-export async function closeVideoQueue() {
-  if (videoQueue) await videoQueue.close();
-  if (queueRedisConnection && queueRedisConnection.status !== 'end') {
-    await queueRedisConnection.quit();
-  }
+  const videos = await Video.find({ status: 'processing' }).select('_id storageName');
+  for (const video of videos) scheduleVideoProcessing(video);
 }

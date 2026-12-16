@@ -72,31 +72,6 @@ function getVideoChunkDir(uploadId) {
   return path.join(videoUploadDir, '.chunks', uploadId);
 }
 
-async function respondWithQueuedVideo(video, res, options) {
-  try {
-    await scheduleVideoProcessing(video, options);
-  } catch (error) {
-    console.error('[video processing] Could not enqueue video', {
-      videoId: video._id,
-      error,
-    });
-    await Video.updateOne(
-      { _id: video._id },
-      {
-        $set: {
-          status: 'failed',
-          processingStage: 'Queue unavailable',
-          errorMessage: 'Video processing could not be queued. Retry processing when the queue is available.',
-        },
-      },
-    );
-    return res.status(503).json({
-      message: 'Video was uploaded, but processing could not be queued. Retry processing when the queue is available.',
-    });
-  }
-  return res.status(202).json(video);
-}
-
 router.use(requireAuth, requireAdmin);
 router.get('/students', asyncHandler(async (_,res) => res.json(await User.find({ role:'student' }).populate('selectedCourse','courseName parts').sort({createdAt:-1}))));
 router.get('/announcements', asyncHandler(async (_,res) => res.json(await Announcement.find().populate('courseId','courseName').sort({createdAt:-1}))));
@@ -562,7 +537,8 @@ router.post('/videos/complete', asyncHandler(async (req, res) => {
     });
     throw error;
   }
-  return respondWithQueuedVideo(video, res);
+  res.status(202).json(video);
+  scheduleVideoProcessing(video);
 }));
 
 router.post('/videos', videoUpload.single('video'), asyncHandler(async (req, res) => {
@@ -590,7 +566,8 @@ router.post('/videos', videoUpload.single('video'), asyncHandler(async (req, res
     uploadedBy: req.user._id,
     status: 'processing',
   });
-  return respondWithQueuedVideo(video, res);
+  res.status(202).json(video);
+  scheduleVideoProcessing(video);
 }));
 router.patch('/videos/:id', asyncHandler(async (req, res) => {
   const video = await Video.findById(req.params.id);
@@ -646,7 +623,8 @@ router.post('/videos/:id/retry', asyncHandler(async (req, res) => {
   video.errorMessage = null;
   video.processingProgress = 0;
   video.processingStage = 'Starting video processing';
-  return respondWithQueuedVideo(video, res, { force: true });
+  res.status(202).json(video);
+  scheduleVideoProcessing(video, { force: true });
 }));
 router.delete('/videos/:id', asyncHandler(async (req, res) => {
   const video = await Video.findById(req.params.id);

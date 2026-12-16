@@ -43,8 +43,6 @@ function runFfmpeg(args, onProgress) {
     });
     let stderr = '';
     let stdout = '';
-    let progressChain = Promise.resolve();
-    let progressError = null;
     ffmpeg.stderr.on('data', (chunk) => {
       stderr = `${stderr}${chunk.toString()}`.slice(-16_384);
     });
@@ -60,19 +58,13 @@ function runFfmpeg(args, onProgress) {
             : key === 'out_time_ms'
               ? raw / 1_000
               : raw;
-          progressChain = progressChain
-            .then(() => onProgress(elapsedSeconds))
-            .catch((error) => {
-              progressError = error;
-            });
+          onProgress(elapsedSeconds);
         }
       });
     }
     ffmpeg.once('error', reject);
-    ffmpeg.once('close', async (code) => {
-      await progressChain;
-      if (progressError) reject(progressError);
-      else if (code === 0) resolve();
+    ffmpeg.once('close', (code) => {
+      if (code === 0) resolve();
       else reject(new Error(stderr.trim().split('\n').slice(-8).join('\n') || `FFmpeg exited with code ${code}`));
     });
   });
@@ -129,7 +121,7 @@ export async function transcodeVideo(storageName, onProgress) {
 
   for (const variant of variants) {
     const variantIndex = variants.indexOf(variant);
-    await onProgress?.(
+    onProgress?.(
       Math.round((variantIndex / variants.length) * 100),
       `Processing ${variant.name} stream`,
     );
