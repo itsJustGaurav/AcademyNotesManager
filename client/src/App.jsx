@@ -358,65 +358,20 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
   useEffect(() => {
     if (user.status !== "approved" || user.role !== "admin") return undefined;
 
-    let active = true;
-    let retryTimeout;
-    let controller;
-    const connect = async () => {
-      controller = new AbortController();
+    const eventSource = new EventSource(
+      `${api.defaults.baseURL}/api/admin/videos/progress`,
+      { withCredentials: true },
+    );
+    eventSource.onmessage = (event) => {
       try {
-        const token = localStorage.getItem("academySessionToken");
-        const response = await fetch(
-          `${api.defaults.baseURL}/api/admin/videos/progress`,
-          {
-            credentials: "include",
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-            signal: controller.signal,
-          },
-        );
-        if (!response.ok) {
-          throw new Error(`Video progress stream returned ${response.status}`);
-        }
-        if (!response.body) {
-          throw new Error("Video progress stream is unavailable");
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        while (active) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const events = buffer.split(/\r?\n\r?\n/);
-          buffer = events.pop() || "";
-          for (const event of events) {
-            const data = event
-              .split(/\r?\n/)
-              .filter((line) => line.startsWith("data:"))
-              .map((line) => line.slice(5).trimStart())
-              .join("\n");
-            if (!data) continue;
-            try {
-              setVideos(sortByTitle(JSON.parse(data)));
-            } catch (error) {
-              console.error("[video progress] Invalid progress update", error);
-            }
-          }
-        }
-        if (active) throw new Error("Video progress stream closed");
+        const progressVideos = JSON.parse(event.data);
+        setVideos(sortByTitle(progressVideos));
       } catch (error) {
-        if (!active || error.name === "AbortError") return;
-        console.error("[video progress] Stream disconnected; retrying", error);
-        retryTimeout = window.setTimeout(connect, 1000);
+        console.error("[video progress] Invalid progress update", error);
       }
     };
-    connect();
 
-    return () => {
-      active = false;
-      window.clearTimeout(retryTimeout);
-      controller?.abort();
-    };
+    return () => eventSource.close();
   }, [user.role, user.status]);
   if (user.status !== "approved")
     return (
