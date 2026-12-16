@@ -70,6 +70,12 @@ router.get('/', asyncHandler(async (req, res) => {
       .sort(isAdmin ? { createdAt: -1 } : { isHighlighted: -1, createdAt: -1 }),
   ]);
   const data = { notes, videos, announcements };
+  data.notes = [...data.notes].sort((a,b) =>
+    String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric:true, sensitivity:'base' })
+  );
+  data.videos = [...data.videos].sort((a,b) =>
+    String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric:true, sensitivity:'base' })
+  );
 
   if (isAdmin) {
     [data.students, data.courses] = await Promise.all([

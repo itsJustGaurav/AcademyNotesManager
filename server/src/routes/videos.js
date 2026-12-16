@@ -55,7 +55,8 @@ router.get('/', asyncHandler(async (req, res) => {
       ? [{ coursePartId: { $in: partIds } }, { coursePartId: null }]
       : null;
   }
-  res.json(await Video.find(filter).populate('courseId', 'courseName parts').select('title courseId coursePartId status durationSeconds createdAt'));
+  const videos = await Video.find(filter).populate('courseId', 'courseName parts').select('title courseId coursePartId status durationSeconds createdAt');
+  res.json(videos.sort((a,b) => a.title.localeCompare(b.title, undefined, { numeric:true, sensitivity:'base' })));
 }));
 
 router.get('/:id/source', asyncHandler(async (req, res) => {

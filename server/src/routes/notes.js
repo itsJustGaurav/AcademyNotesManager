@@ -30,7 +30,10 @@ async function findAuthorizedNote(req,res) {
   return {note,filepath};
 }
 router.get('/', asyncHandler(async (req,res) => {
-  if (req.user.role === 'admin') return res.json(await Note.find({isPublished:true}).populate('courseId','courseName parts'));
+  if (req.user.role === 'admin') {
+    const notes = await Note.find({isPublished:true}).populate('courseId','courseName parts');
+    return res.json(notes.sort((a,b) => a.title.localeCompare(b.title, undefined, { numeric:true, sensitivity:'base' })));
+  }
   if (!req.user.selectedCourse) return res.json([]);
   const filters = {
     courseId: req.user.selectedCourse,
@@ -48,7 +51,8 @@ router.get('/', asyncHandler(async (req,res) => {
   } else {
     filters.coursePartId = null;
   }
-  res.json(await Note.find(filters).populate('courseId','courseName parts').select('title courseId coursePartId createdAt'));
+  const notes = await Note.find(filters).populate('courseId','courseName parts').select('title courseId coursePartId createdAt');
+  res.json(notes.sort((a,b) => a.title.localeCompare(b.title, undefined, { numeric:true, sensitivity:'base' })));
 }));
 // Return document bytes only after every authorization check. Client renders page-by-page in PDF.js.
 // This still cannot prevent screenshots or copying from a capable user.

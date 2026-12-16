@@ -8,6 +8,16 @@ const VideoViewer = lazy(() => import("./components/VideoViewer.jsx"));
 const MAX_PDF_SIZE = 25 * 1024 * 1024;
 const MAX_VIDEO_SIZE = 5 * 1024 * 1024 * 1024;
 
+function sortByTitle(items) {
+  return [...(items || [])].sort((a, b) =>
+    String(a.title || "").localeCompare(
+      String(b.title || ""),
+      undefined,
+      { numeric: true, sensitivity: "base" },
+    ),
+  );
+}
+
 function getSavedTheme() {
   const savedTheme =
     localStorage.getItem("academyTheme") ||
@@ -282,8 +292,8 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
         api.get("/api/notes"),
         api.get("/api/videos"),
       ]);
-      setNotes(notesResponse.data);
-      setVideos(videosResponse.data);
+      setNotes(sortByTitle(notesResponse.data));
+      setVideos(sortByTitle(videosResponse.data));
       return true;
     } catch (e) {
       setMsg(e.response?.data?.message || "Unable to load notes");
@@ -302,8 +312,8 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
   const loadDashboardData = async () => {
     try {
       const { data } = await api.get("/api/dashboard");
-      setNotes(data.notes);
-      setVideos(data.videos || []);
+      setNotes(sortByTitle(data.notes));
+      setVideos(sortByTitle(data.videos));
       setAnnouncements(data.announcements);
       if (user.role === "admin") {
         setStudents(data.students);
