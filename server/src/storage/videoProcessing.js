@@ -67,19 +67,35 @@ export async function processVideoJob(jobOrVideo) {
         },
       },
     );
-    let lastReportedProgress = -1;
-    let lastReportedStage = '';
+    let lastReportedProgress = 0;
+    let lastReportedStage = 'Starting video processing';
     await transcodeVideo(video.storageName, async (progress, stage) => {
-      if (progress === lastReportedProgress && stage === lastReportedStage) return;
-      lastReportedProgress = progress;
+      const targetProgress = Math.max(
+        lastReportedProgress,
+        Math.min(99, Math.round(progress)),
+      );
+      if (targetProgress === lastReportedProgress && stage === lastReportedStage) return;
+      const progressAdvanced = targetProgress > lastReportedProgress;
+      for (let nextProgress = lastReportedProgress + 1; nextProgress <= targetProgress; nextProgress += 1) {
+        await Promise.all([
+          job?.updateProgress(nextProgress),
+          Video.updateOne(
+            { _id: video._id },
+            { $set: { processingProgress: nextProgress, processingStage: stage } },
+          ),
+        ]);
+        lastReportedProgress = nextProgress;
+      }
+      if (!progressAdvanced && stage !== lastReportedStage) {
+        await Promise.all([
+          job?.updateProgress(lastReportedProgress),
+          Video.updateOne(
+            { _id: video._id },
+            { $set: { processingProgress: lastReportedProgress, processingStage: stage } },
+          ),
+        ]);
+      }
       lastReportedStage = stage;
-      await Promise.all([
-        job?.updateProgress(progress),
-        Video.updateOne(
-          { _id: video._id },
-          { $set: { processingProgress: progress, processingStage: stage } },
-        ),
-      ]);
     });
     await Video.updateOne(
       { _id: video._id },
@@ -117,7 +133,10 @@ export async function processVideoJob(jobOrVideo) {
 
 function scheduleInProcess(video, { force = false } = {}) {
   const videoId = String(video._id);
-  if (localScheduledVideoIds.has(videoId) && !force) return;
+  if (localScheduledVideoIds.has(videoId)) {
+    if (force) throw new Error('Video is already queued for processing');
+    return;
+  }
   localScheduledVideoIds.add(videoId);
 
   localProcessingQueue = localProcessingQueue

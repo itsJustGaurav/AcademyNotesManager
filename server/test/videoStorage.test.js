@@ -3,7 +3,17 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { assembleVideoChunks } from '../src/storage/videoStorage.js';
+import {
+  assembleVideoChunks,
+  parseFfmpegProgressTime,
+} from '../src/storage/videoStorage.js';
+
+test('parses FFmpeg progress timestamps as microseconds', () => {
+  assert.equal(parseFfmpegProgressTime('out_time_ms', '1000000'), 1);
+  assert.equal(parseFfmpegProgressTime('out_time_us', '2500000'), 2.5);
+  assert.equal(parseFfmpegProgressTime('out_time', '00:01:02.500000'), 62.5);
+  assert.equal(parseFfmpegProgressTime('out_time_ms', 'N/A'), null);
+});
 
 test('assembles chunks as a streamed file in order', async () => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'academy-video-chunks-'));

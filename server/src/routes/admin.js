@@ -631,8 +631,8 @@ router.post('/videos/:id/retry', asyncHandler(async (req, res) => {
     return res.status(409).json({ message: 'Source video file is missing' });
   }
 
-  await Video.updateOne(
-    { _id: video._id },
+  const retriedVideo = await Video.findOneAndUpdate(
+    { _id: video._id, status: video.status },
     {
       $set: {
         status: 'processing',
@@ -641,12 +641,13 @@ router.post('/videos/:id/retry', asyncHandler(async (req, res) => {
         errorMessage: null,
       },
     },
+    { new: true },
   );
-  video.status = 'processing';
-  video.errorMessage = null;
-  video.processingProgress = 0;
-  video.processingStage = 'Starting video processing';
-  return respondWithQueuedVideo(video, res, { force: true });
+  if (!retriedVideo) {
+    return res.status(409).json({ message: 'Video status changed; refresh and try again' });
+  }
+
+  return respondWithQueuedVideo(retriedVideo, res, { force: true });
 }));
 router.delete('/videos/:id', asyncHandler(async (req, res) => {
   const video = await Video.findById(req.params.id);
