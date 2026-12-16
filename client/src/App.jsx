@@ -355,6 +355,24 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
       window.clearTimeout(timeoutId);
     };
   }, [user.role, user.status]);
+  useEffect(() => {
+    if (user.status !== "approved" || user.role !== "admin") return undefined;
+
+    const eventSource = new EventSource(
+      `${api.defaults.baseURL}/api/admin/videos/progress`,
+      { withCredentials: true },
+    );
+    eventSource.onmessage = (event) => {
+      try {
+        const progressVideos = JSON.parse(event.data);
+        setVideos(sortByTitle(progressVideos));
+      } catch (error) {
+        console.error("[video progress] Invalid progress update", error);
+      }
+    };
+
+    return () => eventSource.close();
+  }, [user.role, user.status]);
   if (user.status !== "approved")
     return (
       <main className="card account-status-card">

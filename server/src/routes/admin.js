@@ -75,6 +75,36 @@ function getVideoChunkDir(uploadId) {
 router.use(requireAuth, requireAdmin);
 router.get('/students', asyncHandler(async (_,res) => res.json(await User.find({ role:'student' }).populate('selectedCourse','courseName parts').sort({createdAt:-1}))));
 router.get('/announcements', asyncHandler(async (_,res) => res.json(await Announcement.find().populate('courseId','courseName').sort({createdAt:-1}))));
+router.get('/videos/progress', (req, res) => {
+  res.status(200);
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+
+  let closed = false;
+  const sendProgress = async () => {
+    if (closed) return;
+    try {
+      const videos = await Video.find({})
+        .populate('courseId', 'courseName parts')
+        .select('title courseId coursePartId status processingProgress processingStage errorMessage isPublished createdAt');
+      res.write(`data: ${JSON.stringify(videos)}\n\n`);
+    } catch (error) {
+      if (!closed) {
+        res.write(`event: error\ndata: ${JSON.stringify({ message: 'Unable to read video progress' })}\n\n`);
+      }
+    }
+  };
+
+  void sendProgress();
+  const interval = setInterval(sendProgress, 500);
+  req.on('close', () => {
+    closed = true;
+    clearInterval(interval);
+  });
+});
 router.post('/announcements', asyncHandler(async (req,res) => {
   const { title, message, courseId = null, isVisible = true, isHighlighted = false } = req.body;
   if (typeof title !== 'string' || !title.trim() || title.trim().length > 120) {
