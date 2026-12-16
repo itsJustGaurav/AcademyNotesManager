@@ -96,36 +96,6 @@ function deviceId() {
   return id;
 }
 
-function VideoProcessingProgress({ video }) {
-  const targetProgress = Math.max(
-    0,
-    Math.min(99, Math.round(Number(video.processingProgress) || 0)),
-  );
-  const [visibleProgress, setVisibleProgress] = useState(targetProgress);
-
-  useEffect(() => {
-    setVisibleProgress((current) => Math.min(current, targetProgress));
-    const intervalId = window.setInterval(() => {
-      setVisibleProgress((current) =>
-        current < targetProgress ? current + 1 : current,
-      );
-    }, 40);
-    return () => window.clearInterval(intervalId);
-  }, [targetProgress]);
-
-  return (
-    <div className="video-processing-progress" role="status" aria-label="Video processing progress">
-      <div className="upload-progress-copy">
-        <span>{video.processingStage || "Preparing video streams"}</span>
-        <span>{visibleProgress}%</span>
-      </div>
-      <progress max="100" value={visibleProgress}>
-        {visibleProgress}%
-      </progress>
-    </div>
-  );
-}
-
 function Login({
   setUser,
   sessionNotice,
@@ -2524,12 +2494,18 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                       </div>
                     </div>
                     {video.status === "processing" && (
-                      <VideoProcessingProgress video={video} />
-                    )}
-                    {video.status === "failed" && video.errorMessage && (
-                      <p className="error video-processing-error">
-                        {video.errorMessage}
-                      </p>
+                      <div className="video-processing-progress" role="status" aria-label="Video processing progress">
+                        <div className="upload-progress-copy">
+                          <span>{video.processingStage || "Preparing video streams"}</span>
+                          <span>{Number(video.processingProgress || 0)}%</span>
+                        </div>
+                        <progress
+                          max="100"
+                          value={Number(video.processingProgress || 0)}
+                        >
+                          {Number(video.processingProgress || 0)}%
+                        </progress>
+                      </div>
                     )}
                     {editVideo?._id === video._id && (
                       <form className="admin-form video-edit-form" onSubmit={saveVideo}>

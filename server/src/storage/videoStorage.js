@@ -14,19 +14,6 @@ export function videoDirectory(storageName) {
   return path.join(videoUploadDir, storageName);
 }
 
-export function parseFfmpegProgressTime(key, value) {
-  if (key === 'out_time_us' || key === 'out_time_ms') {
-    const raw = Number(value);
-    return Number.isFinite(raw) && raw >= 0 ? raw / 1_000_000 : null;
-  }
-  if (key === 'out_time') {
-    const match = String(value).match(/^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$/);
-    if (!match) return null;
-    return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
-  }
-  return null;
-}
-
 export async function assembleVideoChunks(chunkDir, destination, chunkCount) {
   async function* chunks() {
     for (let index = 0; index < chunkCount; index += 1) {
@@ -56,37 +43,37 @@ function runFfmpeg(args, onProgress) {
     });
     let stderr = '';
     let stdout = '';
-    let progressQueue = Promise.resolve();
+    let progressChain = Promise.resolve();
     let progressError = null;
     ffmpeg.stderr.on('data', (chunk) => {
       stderr = `${stderr}${chunk.toString()}`.slice(-16_384);
     });
     if (onProgress) {
       ffmpeg.stdout.on('data', (chunk) => {
-        stdout += chunk.toString();
-        const lines = stdout.split('\n');
-        stdout = lines.pop();
-        for (const line of lines) {
-          const match = line.trim().match(/^(out_time_ms|out_time_us)=(\d+)$/);
-          if (!match) continue;
-          const elapsedSeconds = parseFfmpegProgressTime(match[1], match[2]);
-          if (elapsedSeconds === null) continue;
-          progressQueue = progressQueue
-            .then(() => progressError ? undefined : onProgress(elapsedSeconds))
+        stdout = `${stdout}${chunk.toString()}`.slice(-4096);
+        const matches = [...stdout.matchAll(/(out_time_ms|out_time_us|out_time)=(\d+)/g)];
+        if (matches.length) {
+          const [, key, rawValue] = matches[matches.length - 1];
+          const raw = Number(rawValue);
+          const elapsedSeconds = key === 'out_time_us'
+            ? raw / 1_000_000
+            : key === 'out_time_ms'
+              ? raw / 1_000
+              : raw;
+          progressChain = progressChain
+            .then(() => onProgress(elapsedSeconds))
             .catch((error) => {
               progressError = error;
-              ffmpeg.kill();
             });
         }
       });
     }
     ffmpeg.once('error', reject);
-    ffmpeg.once('close', (code) => {
-      progressQueue.then(() => {
-        if (progressError) reject(progressError);
-        else if (code === 0) resolve();
-        else reject(new Error(stderr.trim().split('\n').slice(-8).join('\n') || `FFmpeg exited with code ${code}`));
-      });
+    ffmpeg.once('close', async (code) => {
+      await progressChain;
+      if (progressError) reject(progressError);
+      else if (code === 0) resolve();
+      else reject(new Error(stderr.trim().split('\n').slice(-8).join('\n') || `FFmpeg exited with code ${code}`));
     });
   });
 }

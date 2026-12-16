@@ -745,11 +745,6 @@ form {
   accent-color: var(--brand-accent-hover);
 }
 
-.video-processing-error {
-  margin: 10px 0 0;
-  overflow-wrap: anywhere;
-}
-
 .notes-filters {
   align-items: center;
   margin-bottom: 16px;
