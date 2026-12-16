@@ -556,6 +556,43 @@ router.patch('/videos/:id', asyncHandler(async (req, res) => {
   await video.save();
   res.json(video);
 }));
+router.post('/videos/:id/retry', asyncHandler(async (req, res) => {
+  const video = await Video.findById(req.params.id);
+  if (!video) return res.status(404).json({ message: 'Video not found' });
+
+  const source = path.join(videoUploadDir, video.storageName);
+  if (!fs.existsSync(source)) {
+    return res.status(409).json({ message: 'Source video file is missing' });
+  }
+
+  await Video.updateOne(
+    { _id: video._id },
+    { $set: { status: 'processing', errorMessage: null } },
+  );
+  video.status = 'processing';
+  video.errorMessage = null;
+  res.status(202).json(video);
+
+  setImmediate(async () => {
+    try {
+      await transcodeVideo(video.storageName);
+      await Video.updateOne(
+        { _id: video._id },
+        { $set: { status: 'ready', errorMessage: null } },
+      );
+    } catch (error) {
+      await Video.updateOne(
+        { _id: video._id },
+        {
+          $set: {
+            status: 'failed',
+            errorMessage: error.message?.slice(0, 1000) || 'Video processing failed',
+          },
+        },
+      );
+    }
+  });
+}));
 router.delete('/videos/:id', asyncHandler(async (req, res) => {
   const video = await Video.findById(req.params.id);
   if (!video) return res.status(404).json({ message: 'Video not found' });

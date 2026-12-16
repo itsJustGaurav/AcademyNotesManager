@@ -6,7 +6,8 @@ import Session from './models/Session.js';
 import Note from './models/Note.js';
 import Video from './models/Video.js';
 import { migrateLegacyPdfs } from './storage/pdfStorage.js';
-import { ensureVideoStorage } from './storage/videoStorage.js';
+import { ensureVideoStorage, transcodeVideo, videoDirectory } from './storage/videoStorage.js';
+import fs from 'node:fs';
 
 async function startServer() {
   const port = Number(process.env.PORT) || 5000;
@@ -69,6 +70,38 @@ async function startServer() {
   );
   await Session.init();
   await migrateLegacyPdfs(Note);
+  const interruptedVideos = await Video.find({ status: 'processing' });
+  setImmediate(async () => {
+    for (const video of interruptedVideos) {
+      const source = videoDirectory(video.storageName);
+      if (!fs.existsSync(source)) {
+        await Video.updateOne(
+          { _id: video._id },
+          { $set: { status: 'failed', errorMessage: 'Source video file is missing' } },
+        );
+        continue;
+      }
+      try {
+        await transcodeVideo(video.storageName);
+        await Video.updateOne(
+          { _id: video._id },
+          { $set: { status: 'ready', errorMessage: null } },
+        );
+        console.log(`Recovered and processed video ${video._id}`);
+      } catch (error) {
+        await Video.updateOne(
+          { _id: video._id },
+          {
+            $set: {
+              status: 'failed',
+              errorMessage: error.message?.slice(0, 1000) || 'Video processing failed',
+            },
+          },
+        );
+        console.error(`Failed to recover video ${video._id}:`, error.message);
+      }
+    }
+  });
   console.log('MongoDB connected');
   mongoose.connection.on('error', (error) => {
     console.error('MongoDB connection error:', error);

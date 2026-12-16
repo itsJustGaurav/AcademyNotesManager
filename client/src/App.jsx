@@ -743,6 +743,15 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
       setMsg(e.response?.data?.message || "Unable to delete video");
     }
   }
+  async function retryVideo(video) {
+    try {
+      await api.post(`/api/admin/videos/${video._id}/retry`);
+      await loadDashboardData();
+      setMsg("Video processing restarted");
+    } catch (e) {
+      setMsg(e.response?.data?.message || "Unable to restart video processing");
+    }
+  }
   async function saveVideo(e) {
     e.preventDefault();
     if (
@@ -2356,6 +2365,15 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                         >
                           Edit
                         </button>
+                        {(video.status === "processing" || video.status === "failed") && (
+                          <button
+                            type="button"
+                            className="button-secondary"
+                            onClick={() => retryVideo(video)}
+                          >
+                            Retry processing
+                          </button>
+                        )}
                         <button type="button" className="danger" onClick={() => removeVideo(video)}>Delete</button>
                       </div>
                     </div>

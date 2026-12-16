@@ -31,6 +31,9 @@ function runFfmpeg(args) {
 export async function transcodeVideo(storageName) {
   ensureVideoStorage();
   const source = videoDirectory(storageName);
+  if (!fs.existsSync(source)) {
+    throw new Error('Source video file is missing');
+  }
   const outputDir = path.join(videoUploadDir, `${storageName}.hls`);
   fs.rmSync(outputDir, { recursive: true, force: true });
   fs.mkdirSync(outputDir, { recursive: true });
