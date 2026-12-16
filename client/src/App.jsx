@@ -706,12 +706,14 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
     if (!videoFile || isUploadingVideo) return;
     setIsUploadingVideo(true);
     setUploadProgress(0);
+    let uploadStage = "preparing upload";
     try {
       const chunkSize = 4 * 1024 * 1024;
       const uploadId = crypto.randomUUID();
       const chunkCount = Math.ceil(videoFile.size / chunkSize);
 
       for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex += 1) {
+        uploadStage = `uploading chunk ${chunkIndex + 1} of ${chunkCount}`;
         const start = chunkIndex * chunkSize;
         const chunk = videoFile.slice(start, Math.min(start + chunkSize, videoFile.size));
         const fd = new FormData();
@@ -719,25 +721,55 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
         fd.append("chunkIndex", String(chunkIndex));
         fd.append("chunkCount", String(chunkCount));
         fd.append("chunk", chunk, `chunk-${chunkIndex}`);
-        await api.post("/api/admin/videos/chunks", fd);
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            await api.post(
+              `/api/admin/videos/chunks?uploadId=${encodeURIComponent(uploadId)}`,
+              fd,
+              { timeout: 120000 },
+            );
+            break;
+          } catch (error) {
+            const status = error.response?.status;
+            const retryable = !error.response || status >= 500;
+            if (!retryable || attempt >= 2) throw error;
+            await new Promise((resolve) =>
+              window.setTimeout(resolve, 1000 * 2 ** attempt),
+            );
+          }
+        }
         setUploadProgress(Math.round(((chunkIndex + 1) / chunkCount) * 100));
       }
 
-      await api.post("/api/admin/videos/complete", {
-        uploadId,
-        chunkCount,
-        title,
-        courseId,
-        coursePartId,
-        fileName: videoFile.name,
-      });
+      uploadStage = "finalizing the upload";
+      setMsg("Finalizing upload. Large videos may take a few minutes to assemble.");
+      await api.post(
+        "/api/admin/videos/complete",
+        {
+          uploadId,
+          chunkCount,
+          title,
+          courseId,
+          coursePartId,
+          fileName: videoFile.name,
+        },
+        { timeout: 15 * 60 * 1000 },
+      );
       setTitle("");
       setCoursePartId("");
       setVideoFile(null);
       await loadDashboardData();
       setMsg("Video uploaded. HLS streaming is being prepared.");
-    } catch (e) {
-      setMsg(e.response?.data?.message || "Unable to upload video");
+    } catch (error) {
+      const detail = error.response?.data?.message || error.message || "Unknown upload error";
+      const status = error.response?.status ? ` (HTTP ${error.response.status})` : "";
+      console.error("[video upload] Failed", {
+        stage: uploadStage,
+        status: error.response?.status,
+        code: error.code,
+        message: detail,
+      });
+      setMsg(`Video upload failed while ${uploadStage}${status}: ${detail}`);
     } finally {
       setIsUploadingVideo(false);
       setUploadProgress(0);
@@ -755,7 +787,12 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
   }
   async function retryVideo(video) {
     try {
-      await api.post(`/api/admin/videos/${video._id}/retry`);
+      const { data } = await api.post(`/api/admin/videos/${video._id}/retry`);
+      setVideos((current) =>
+        current.map((item) =>
+          item._id === video._id ? data : item,
+        ),
+      );
       await loadDashboardData();
       setMsg("Video processing restarted");
     } catch (e) {
@@ -2324,6 +2361,10 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                 )}
                 {isUploadingVideo && (
                   <div className="upload-progress" role="status">
+                    <div className="upload-progress-copy">
+                      <span>{uploadProgress < 100 ? "Uploading video" : "Finalizing upload"}</span>
+                      <span>{uploadProgress}%</span>
+                    </div>
                     <progress max="100" value={uploadProgress}>{uploadProgress}%</progress>
                   </div>
                 )}
@@ -2375,7 +2416,7 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                         >
                           Edit
                         </button>
-                        {(video.status === "processing" || video.status === "failed") && (
+                        {video.status === "failed" && (
                           <button
                             type="button"
                             className="button-secondary"
@@ -2387,6 +2428,20 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                         <button type="button" className="danger" onClick={() => removeVideo(video)}>Delete</button>
                       </div>
                     </div>
+                    {video.status === "processing" && (
+                      <div className="video-processing-progress" role="status" aria-label="Video processing progress">
+                        <div className="upload-progress-copy">
+                          <span>{video.processingStage || "Preparing video streams"}</span>
+                          <span>{Number(video.processingProgress || 0)}%</span>
+                        </div>
+                        <progress
+                          max="100"
+                          value={Number(video.processingProgress || 0)}
+                        >
+                          {Number(video.processingProgress || 0)}%
+                        </progress>
+                      </div>
+                    )}
                     {editVideo?._id === video._id && (
                       <form className="admin-form video-edit-form" onSubmit={saveVideo}>
                         <input

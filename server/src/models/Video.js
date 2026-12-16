@@ -8,6 +8,8 @@ export default mongoose.model('Video', new mongoose.Schema({
   originalName: String,
   uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   status: { type: String, enum: ['processing', 'ready', 'failed'], default: 'processing' },
+  processingProgress: { type: Number, min: 0, max: 100, default: 0 },
+  processingStage: { type: String, default: '' },
   errorMessage: String,
   durationSeconds: Number,
   isPublished: { type: Boolean, default: true }

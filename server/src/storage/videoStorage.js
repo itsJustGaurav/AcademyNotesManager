@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 export const videoUploadDir = path.resolve(process.env.VIDEO_DIR || 'private_videos');
 
@@ -12,14 +14,54 @@ export function videoDirectory(storageName) {
   return path.join(videoUploadDir, storageName);
 }
 
-function runFfmpeg(args) {
+export async function assembleVideoChunks(chunkDir, destination, chunkCount) {
+  async function* chunks() {
+    for (let index = 0; index < chunkCount; index += 1) {
+      const chunkPath = path.join(chunkDir, String(index).padStart(6, '0'));
+      for await (const chunk of fs.createReadStream(chunkPath, {
+        highWaterMark: 1024 * 1024,
+      })) {
+        yield chunk;
+      }
+    }
+  }
+
+  await pipeline(
+    Readable.from(chunks()),
+    fs.createWriteStream(destination, {
+      flags: 'wx',
+      highWaterMark: 1024 * 1024,
+    }),
+  );
+}
+
+function runFfmpeg(args, onProgress) {
   return new Promise((resolve, reject) => {
     const ffmpeg = spawn(process.env.FFMPEG_PATH || 'ffmpeg', args, {
       windowsHide: true,
-      stdio: ['ignore', 'ignore', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stderr = '';
-    ffmpeg.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    let stdout = '';
+    ffmpeg.stderr.on('data', (chunk) => {
+      stderr = `${stderr}${chunk.toString()}`.slice(-16_384);
+    });
+    if (onProgress) {
+      ffmpeg.stdout.on('data', (chunk) => {
+        stdout = `${stdout}${chunk.toString()}`.slice(-4096);
+        const matches = [...stdout.matchAll(/(out_time_ms|out_time_us|out_time)=(\d+)/g)];
+        if (matches.length) {
+          const [, key, rawValue] = matches[matches.length - 1];
+          const raw = Number(rawValue);
+          const elapsedSeconds = key === 'out_time_us'
+            ? raw / 1_000_000
+            : key === 'out_time_ms'
+              ? raw / 1_000
+              : raw;
+          onProgress(elapsedSeconds);
+        }
+      });
+    }
     ffmpeg.once('error', reject);
     ffmpeg.once('close', (code) => {
       if (code === 0) resolve();
@@ -28,15 +70,48 @@ function runFfmpeg(args) {
   });
 }
 
-export async function transcodeVideo(storageName) {
+function runFfprobe(args) {
+  return new Promise((resolve, reject) => {
+    const ffprobe = spawn(process.env.FFPROBE_PATH || 'ffprobe', args, {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    ffprobe.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+    ffprobe.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    ffprobe.once('error', reject);
+    ffprobe.once('close', (code) => {
+      if (code === 0) resolve(stdout);
+      else reject(new Error(stderr.trim() || `FFprobe exited with code ${code}`));
+    });
+  });
+}
+
+export async function transcodeVideo(storageName, onProgress) {
   ensureVideoStorage();
   const source = videoDirectory(storageName);
   if (!fs.existsSync(source)) {
     throw new Error('Source video file is missing');
   }
+  let durationSeconds = 0;
+  try {
+    const probe = await runFfprobe([
+      '-v', 'error',
+      '-show_entries', 'format=duration',
+      '-of', 'default=noprint_wrappers=1:nokey=1',
+      source,
+    ]);
+    durationSeconds = Number.parseFloat(probe.trim()) || 0;
+  } catch (error) {
+    console.warn('[video processing] Could not determine video duration', {
+      storageName,
+      error: error.message,
+    });
+  }
   const outputDir = path.join(videoUploadDir, `${storageName}.hls`);
-  fs.rmSync(outputDir, { recursive: true, force: true });
-  fs.mkdirSync(outputDir, { recursive: true });
+  await fs.promises.rm(outputDir, { recursive: true, force: true });
+  await fs.promises.mkdir(outputDir, { recursive: true });
 
   const variants = [
     { name: '360p', height: 360, bandwidth: 800000, resolution: '640x360' },
@@ -45,19 +120,33 @@ export async function transcodeVideo(storageName) {
   ];
 
   for (const variant of variants) {
+    const variantIndex = variants.indexOf(variant);
+    onProgress?.(
+      Math.round((variantIndex / variants.length) * 100),
+      `Processing ${variant.name} stream`,
+    );
     await runFfmpeg([
-      '-y', '-i', source,
+      '-y', '-nostats', '-filter_threads', '1', '-i', source,
       '-vf', `scale=-2:${variant.height}`,
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+      '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '23',
       '-c:a', 'aac', '-b:a', '128k', '-ac', '2',
       '-hls_time', '4',
       '-hls_playlist_type', 'vod',
+      '-progress', 'pipe:1',
       '-hls_segment_filename', path.join(outputDir, `${variant.name}_%03d.ts`),
       path.join(outputDir, `${variant.name}.m3u8`),
-    ]);
+    ], durationSeconds > 0
+      ? (elapsedSeconds) => {
+          const variantProgress = Math.min(1, elapsedSeconds / durationSeconds);
+          const overallProgress = Math.min(99, Math.round(
+            ((variantIndex + variantProgress) / variants.length) * 100,
+          ));
+          onProgress?.(overallProgress, `Processing ${variant.name} stream`);
+        }
+      : undefined);
   }
 
-  fs.writeFileSync(
+  await fs.promises.writeFile(
     path.join(outputDir, 'master.m3u8'),
     `#EXTM3U\n${variants.map((variant) =>
       `#EXT-X-STREAM-INF:BANDWIDTH=${variant.bandwidth},RESOLUTION=${variant.resolution}\n${variant.name}.m3u8`

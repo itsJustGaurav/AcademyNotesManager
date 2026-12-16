@@ -14,7 +14,13 @@ import Video from '../models/Video.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { deletePdf, storePdf } from '../storage/pdfStorage.js';
-import { ensureVideoStorage, transcodeVideo, deleteVideoFiles, videoUploadDir } from '../storage/videoStorage.js';
+import {
+  assembleVideoChunks,
+  deleteVideoFiles,
+  ensureVideoStorage,
+  videoUploadDir,
+} from '../storage/videoStorage.js';
+import { scheduleVideoProcessing } from '../storage/videoProcessing.js';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits:{ fileSize: 25*1024*1024 }, fileFilter: (_,f,cb) => cb(null, f.mimetype === 'application/pdf' && path.extname(f.originalname).toLowerCase()==='.pdf') });
@@ -50,12 +56,16 @@ const videoUpload = multer({
 
 const videoChunkUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 6 * 1024 * 1024 },
+  limits: { fileSize: 4 * 1024 * 1024 },
 });
+const VIDEO_CHUNK_SIZE = 4 * 1024 * 1024;
+const MAX_VIDEO_SIZE = 5 * 1024 * 1024 * 1024;
+const MAX_VIDEO_CHUNKS = Math.ceil(MAX_VIDEO_SIZE / VIDEO_CHUNK_SIZE);
 const videoChunkRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 1500,
-  keyGenerator: (req) => req.user._id.toString(),
+  limit: 4000,
+  keyGenerator: (req) =>
+    `${req.user._id.toString()}:${req.query.uploadId || 'missing'}`,
 });
 
 function getVideoChunkDir(uploadId) {
@@ -378,13 +388,16 @@ router.post('/videos/chunks', videoChunkRateLimit, videoChunkUpload.single('chun
 
   const index = Number(chunkIndex);
   const count = Number(chunkCount);
-  if (index < 0 || index >= count || count < 1 || count > 2000) {
+  if (index < 0 || index >= count || count < 1 || count > MAX_VIDEO_CHUNKS) {
     return res.status(400).json({ message: 'Invalid video chunk range' });
   }
 
   const chunkDir = getVideoChunkDir(uploadId);
-  fs.mkdirSync(chunkDir, { recursive: true });
-  fs.writeFileSync(path.join(chunkDir, String(index).padStart(6, '0')), req.file.buffer);
+  await fs.promises.mkdir(chunkDir, { recursive: true });
+  await fs.promises.writeFile(
+    path.join(chunkDir, String(index).padStart(6, '0')),
+    req.file.buffer,
+  );
   res.json({ ok: true, chunkIndex: index });
 }));
 
@@ -393,7 +406,7 @@ router.post('/videos/complete', asyncHandler(async (req, res) => {
   if (!/^[a-zA-Z0-9-]{36}$/.test(uploadId || '') ||
       !Number.isInteger(chunkCount) ||
       chunkCount < 1 ||
-      chunkCount > 2000) {
+      chunkCount > MAX_VIDEO_CHUNKS) {
     return res.status(400).json({ message: 'Invalid completed upload' });
   }
 
@@ -418,34 +431,49 @@ router.post('/videos/complete', asyncHandler(async (req, res) => {
   }
 
   const chunkDir = getVideoChunkDir(uploadId);
-  if (!fs.existsSync(chunkDir)) {
-    return res.status(400).json({ message: 'Uploaded chunks not found' });
+  try {
+    await fs.promises.access(chunkDir);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return res.status(400).json({ message: 'Uploaded chunks not found' });
+    }
+    throw error;
   }
 
+  let totalBytes = 0;
   for (let index = 0; index < chunkCount; index += 1) {
-    if (!fs.existsSync(path.join(chunkDir, String(index).padStart(6, '0')))) {
-      return res.status(400).json({ message: `Missing video chunk ${index + 1}` });
+    const chunkPath = path.join(chunkDir, String(index).padStart(6, '0'));
+    let chunkStats;
+    try {
+      chunkStats = await fs.promises.stat(chunkPath);
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        return res.status(400).json({ message: `Missing video chunk ${index + 1}` });
+      }
+      throw error;
+    }
+    if (!chunkStats.isFile() || chunkStats.size < 1 || chunkStats.size > VIDEO_CHUNK_SIZE) {
+      return res.status(400).json({ message: `Invalid video chunk ${index + 1}` });
+    }
+    totalBytes += chunkStats.size;
+    if (totalBytes > MAX_VIDEO_SIZE) {
+      return res.status(413).json({ message: 'Video must be 5 GB or smaller' });
     }
   }
 
   ensureVideoStorage();
   const extension = path.extname(fileName || '').toLowerCase();
   if (!['.mp4', '.mkv', '.mov', '.avi', '.webm'].includes(extension)) {
-    fs.rmSync(chunkDir, { recursive: true, force: true });
+    await fs.promises.rm(chunkDir, { recursive: true, force: true });
     return res.status(400).json({ message: 'Upload a supported video file' });
   }
 
   const storageName = `${crypto.randomUUID()}${extension}`;
   const destination = path.join(videoUploadDir, storageName);
   try {
-    fs.writeFileSync(destination, '');
-    for (let index = 0; index < chunkCount; index += 1) {
-      const chunkPath = path.join(chunkDir, String(index).padStart(6, '0'));
-      fs.appendFileSync(destination, fs.readFileSync(chunkPath));
-    }
+    await assembleVideoChunks(chunkDir, destination, chunkCount);
   } catch (error) {
-    fs.rmSync(destination, { force: true });
-    fs.rmSync(chunkDir, { recursive: true, force: true });
+    await fs.promises.rm(destination, { force: true });
     console.error('[video complete] Failed to assemble uploaded chunks', {
       uploadId,
       storageName,
@@ -456,7 +484,7 @@ router.post('/videos/complete', asyncHandler(async (req, res) => {
     assemblyError.expose = true;
     throw assemblyError;
   } finally {
-    fs.rmSync(chunkDir, { recursive: true, force: true });
+    await fs.promises.rm(chunkDir, { recursive: true, force: true });
   }
 
   let video;
@@ -471,7 +499,7 @@ router.post('/videos/complete', asyncHandler(async (req, res) => {
       status: 'processing',
     });
   } catch (error) {
-    fs.rmSync(destination, { force: true });
+    await fs.promises.rm(destination, { force: true });
     console.error('[video complete] Failed to create video record', {
       uploadId,
       storageName,
@@ -480,16 +508,7 @@ router.post('/videos/complete', asyncHandler(async (req, res) => {
     throw error;
   }
   res.status(202).json(video);
-  setImmediate(async () => {
-    try {
-      await transcodeVideo(video.storageName);
-      await Video.updateOne({ _id: video._id }, { $set: { status: 'ready', errorMessage: null } });
-    } catch (error) {
-      await Video.updateOne({ _id: video._id }, {
-        $set: { status: 'failed', errorMessage: error.message?.slice(0, 1000) || 'Video processing failed' },
-      });
-    }
-  });
+  scheduleVideoProcessing(video);
 }));
 
 router.post('/videos', videoUpload.single('video'), asyncHandler(async (req, res) => {
@@ -518,16 +537,7 @@ router.post('/videos', videoUpload.single('video'), asyncHandler(async (req, res
     status: 'processing',
   });
   res.status(202).json(video);
-  setImmediate(async () => {
-    try {
-      await transcodeVideo(video.storageName);
-      await Video.updateOne({ _id: video._id }, { $set: { status: 'ready', errorMessage: null } });
-    } catch (error) {
-      await Video.updateOne({ _id: video._id }, {
-        $set: { status: 'failed', errorMessage: error.message?.slice(0, 1000) || 'Video processing failed' },
-      });
-    }
-  });
+  scheduleVideoProcessing(video);
 }));
 router.patch('/videos/:id', asyncHandler(async (req, res) => {
   const video = await Video.findById(req.params.id);
@@ -559,6 +569,9 @@ router.patch('/videos/:id', asyncHandler(async (req, res) => {
 router.post('/videos/:id/retry', asyncHandler(async (req, res) => {
   const video = await Video.findById(req.params.id);
   if (!video) return res.status(404).json({ message: 'Video not found' });
+  if (video.status === 'processing') {
+    return res.status(409).json({ message: 'Video is already processing' });
+  }
 
   const source = path.join(videoUploadDir, video.storageName);
   if (!fs.existsSync(source)) {
@@ -567,31 +580,21 @@ router.post('/videos/:id/retry', asyncHandler(async (req, res) => {
 
   await Video.updateOne(
     { _id: video._id },
-    { $set: { status: 'processing', errorMessage: null } },
+    {
+      $set: {
+        status: 'processing',
+        processingProgress: 0,
+        processingStage: 'Starting video processing',
+        errorMessage: null,
+      },
+    },
   );
   video.status = 'processing';
   video.errorMessage = null;
+  video.processingProgress = 0;
+  video.processingStage = 'Starting video processing';
   res.status(202).json(video);
-
-  setImmediate(async () => {
-    try {
-      await transcodeVideo(video.storageName);
-      await Video.updateOne(
-        { _id: video._id },
-        { $set: { status: 'ready', errorMessage: null } },
-      );
-    } catch (error) {
-      await Video.updateOne(
-        { _id: video._id },
-        {
-          $set: {
-            status: 'failed',
-            errorMessage: error.message?.slice(0, 1000) || 'Video processing failed',
-          },
-        },
-      );
-    }
-  });
+  scheduleVideoProcessing(video, { force: true });
 }));
 router.delete('/videos/:id', asyncHandler(async (req, res) => {
   const video = await Video.findById(req.params.id);

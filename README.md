@@ -58,6 +58,7 @@ The Videos feature stores uploaded source files and generated HLS segments on th
 - FFmpeg must be installed and available in `PATH`, or set `FFMPEG_PATH` to the FFmpeg executable.
 - Keep the backend process running continuously. The frontend can be hosted locally or through a tunnel/VPN.
 - Uploads are converted into 360p, 720p, and 1080p HLS streams. Processing continues in the background after the upload returns.
+- Large chunked uploads may take a few minutes to finalize before transcoding begins.
 - HLS playlist and segment requests require an approved authenticated session and verify course/course-part access.
 - Forward/route public traffic to the backend and frontend through a static IP, DDNS, reverse proxy, or tunnel. Your PC's internet speed and firewall/router determine student streaming speed.
 
