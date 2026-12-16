@@ -30,8 +30,10 @@ function Brand() {
     <div className="brand-lockup">
       <img
         className="brand-logo"
-        src="/vande-digital-logo.png"
+        src="/vande-digital-logo.webp"
         alt="Vande Digital"
+        width="761"
+        height="633"
       />
       <div className="brand-label">
         <strong>Academy</strong>

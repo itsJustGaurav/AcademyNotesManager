@@ -101,6 +101,7 @@ app.use(rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
   skip: (req) =>
+    req.path === '/api/health' ||
     req.path === '/api/admin/videos/chunks' ||
     req.path.startsWith('/api/videos/'),
 }));
