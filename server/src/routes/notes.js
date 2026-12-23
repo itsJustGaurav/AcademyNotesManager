@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import Note from '../models/Note.js';
 import { requireAuth, requireApproved } from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
+import { hasCourseContentAccess } from '../middleware/courseContentAccess.js';
 import { getPdfBucket } from '../storage/pdfStorage.js';
 
 const router = Router();
@@ -15,6 +16,9 @@ async function findAuthorizedNote(req,res) {
   if (!note || !note.isPublished) { res.status(404).json({message:'Note unavailable'}); return null; }
   if (req.user.role !== 'admin' && String(note.courseId) !== String(req.user.selectedCourse)) {
     res.status(403).json({message:'Course access denied'}); return null;
+  }
+  if (!(await hasCourseContentAccess(req.user, 'notes'))) {
+    res.status(404).json({message:'Note unavailable'}); return null;
   }
   const authorizedPartIds = [
     ...(req.user.selectedCourseParts || []).map((id) => String(id)),
@@ -35,6 +39,7 @@ router.get('/', asyncHandler(async (req,res) => {
     return res.json(notes.sort((a,b) => a.title.localeCompare(b.title, undefined, { numeric:true, sensitivity:'base' })));
   }
   if (!req.user.selectedCourse) return res.json([]);
+  if (!(await hasCourseContentAccess(req.user, 'notes'))) return res.json([]);
   const filters = {
     courseId: req.user.selectedCourse,
     isPublished: true,

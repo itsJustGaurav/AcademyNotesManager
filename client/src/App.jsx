@@ -292,8 +292,20 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
         api.get("/api/notes"),
         api.get("/api/videos"),
       ]);
-      setNotes(sortByTitle(notesResponse.data));
-      setVideos(sortByTitle(videosResponse.data));
+      const availableNotes = sortByTitle(notesResponse.data);
+      const availableVideos = sortByTitle(videosResponse.data);
+      setNotes(availableNotes);
+      setVideos(availableVideos);
+      setActiveNote((current) =>
+        current && availableNotes.some((note) => note._id === current._id)
+          ? current
+          : null,
+      );
+      setActiveVideo((current) =>
+        current && availableVideos.some((video) => video._id === current._id)
+          ? current
+          : null,
+      );
       return true;
     } catch (e) {
       setMsg(e.response?.data?.message || "Unable to load notes");
@@ -312,8 +324,20 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
   const loadDashboardData = async () => {
     try {
       const { data } = await api.get("/api/dashboard");
-      setNotes(sortByTitle(data.notes));
-      setVideos(sortByTitle(data.videos));
+      const availableNotes = sortByTitle(data.notes);
+      const availableVideos = sortByTitle(data.videos);
+      setNotes(availableNotes);
+      setVideos(availableVideos);
+      setActiveNote((current) =>
+        current && availableNotes.some((note) => note._id === current._id)
+          ? current
+          : null,
+      );
+      setActiveVideo((current) =>
+        current && availableVideos.some((video) => video._id === current._id)
+          ? current
+          : null,
+      );
       setAnnouncements(data.announcements);
       if (user.role === "admin") {
         setStudents(data.students);
@@ -479,6 +503,12 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
       await api.patch(`/api/admin/courses/${editCourse._id}`, {
         courseName: editCourse.courseName,
         description: editCourse.description,
+        notesDurationDays:
+          editCourse.notesDurationDays === "" ? null : Number(editCourse.notesDurationDays),
+        hideNotesAfterDuration: editCourse.hideNotesAfterDuration,
+        videosDurationDays:
+          editCourse.videosDurationDays === "" ? null : Number(editCourse.videosDurationDays),
+        hideVideosAfterDuration: editCourse.hideVideosAfterDuration,
       });
       setEditCourse(null);
       await loadDashboardData();
@@ -1261,6 +1291,14 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                       _id: course._id,
                       courseName: course.courseName,
                       description: course.description || "",
+                      notesDurationDays:
+                        course.notesDurationDays ?? (course.hideContentAfterDuration ? course.durationDays : "") ?? "",
+                      hideNotesAfterDuration:
+                        course.hideNotesAfterDuration ?? course.hideContentAfterDuration ?? false,
+                      videosDurationDays:
+                        course.videosDurationDays ?? (course.hideContentAfterDuration ? course.durationDays : "") ?? "",
+                      hideVideosAfterDuration:
+                        course.hideVideosAfterDuration ?? course.hideContentAfterDuration ?? false,
                     })
                   }
                 >
@@ -1299,6 +1337,72 @@ function Dashboard({ user, setUser, theme, onToggleTheme }) {
                   }
                   rows={2}
                 />
+                <fieldset className="course-expiry-group">
+                  <legend>Notes access</legend>
+                  <input
+                    type="number"
+                    aria-label="Notes access duration in days"
+                    placeholder="Notes duration in days"
+                    min="1"
+                    step="1"
+                    required={editCourse.hideNotesAfterDuration}
+                    value={editCourse.notesDurationDays}
+                    onChange={(e) =>
+                      setEditCourse({
+                        ...editCourse,
+                        notesDurationDays: e.target.value,
+                      })
+                    }
+                  />
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={editCourse.hideNotesAfterDuration}
+                      onChange={(e) =>
+                        setEditCourse({
+                          ...editCourse,
+                          hideNotesAfterDuration: e.target.checked,
+                        })
+                      }
+                    />
+                    Hide notes after this duration
+                  </label>
+                </fieldset>
+                <fieldset className="course-expiry-group">
+                  <legend>Video access</legend>
+                  <input
+                    type="number"
+                    aria-label="Video access duration in days"
+                    placeholder="Video duration in days"
+                    min="1"
+                    step="1"
+                    required={editCourse.hideVideosAfterDuration}
+                    value={editCourse.videosDurationDays}
+                    onChange={(e) =>
+                      setEditCourse({
+                        ...editCourse,
+                        videosDurationDays: e.target.value,
+                      })
+                    }
+                  />
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={editCourse.hideVideosAfterDuration}
+                      onChange={(e) =>
+                        setEditCourse({
+                          ...editCourse,
+                          hideVideosAfterDuration: e.target.checked,
+                        })
+                      }
+                    />
+                    Hide videos after this duration
+                  </label>
+                </fieldset>
+                <p className="table-secondary course-duration-help">
+                  Both countdowns start when a student is approved or assigned
+                  to this course.
+                </p>
                 <div className="table-actions">
                   <button type="submit">Save details</button>
                   <button

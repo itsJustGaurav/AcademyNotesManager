@@ -5,6 +5,7 @@ const userSchema = new mongoose.Schema({
   googleId: { type: String, unique: true, sparse: true },
   role: { type: String, enum: ['student','admin'], default: 'student' },
   selectedCourse: { type: mongoose.Schema.Types.ObjectId, ref: 'Course' },
+  courseAccessStartedAt: { type: Date },
   selectedCoursePart: { type: mongoose.Schema.Types.ObjectId, default: null },
   selectedCourseParts: [{ type: mongoose.Schema.Types.ObjectId, default: undefined }],
   status: { type: String, enum: ['pending','approved','rejected','blocked'], default: 'pending' },

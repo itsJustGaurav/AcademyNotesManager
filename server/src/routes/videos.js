@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import Video from '../models/Video.js';
 import { requireAuth, requireApproved } from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
+import { hasCourseContentAccess } from '../middleware/courseContentAccess.js';
 import { videoUploadDir } from '../storage/videoStorage.js';
 
 const router = Router();
@@ -23,6 +24,10 @@ async function findAuthorizedVideo(req, res) {
   }
   if (req.user.role !== 'admin' && String(video.courseId) !== String(req.user.selectedCourse)) {
     res.status(403).json({ message: 'Course access denied' });
+    return null;
+  }
+  if (!(await hasCourseContentAccess(req.user, 'videos'))) {
+    res.status(404).json({ message: 'Video unavailable' });
     return null;
   }
   if (req.user.role !== 'admin' && video.coursePartId) {
@@ -51,6 +56,7 @@ router.get('/', asyncHandler(async (req, res) => {
       ...(req.user.selectedCoursePart ? [req.user.selectedCoursePart] : []),
     ];
     filter.courseId = req.user.selectedCourse;
+    if (!(await hasCourseContentAccess(req.user, 'videos'))) return res.json([]);
     filter[partIds.length ? '$or' : 'coursePartId'] = partIds.length
       ? [{ coursePartId: { $in: partIds } }, { coursePartId: null }]
       : null;
@@ -102,7 +108,7 @@ router.get('/:id/:segment', asyncHandler(async (req, res) => {
   const hlsDir = path.resolve(videoUploadDir, `${video.storageName}.hls`);
   const filepath = path.resolve(hlsDir, req.params.segment);
   if (path.dirname(filepath) !== hlsDir || !fs.existsSync(filepath)) return res.status(404).json({ message: 'Segment unavailable' });
-  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('Cache-Control', 'no-store, private');
   res.type('video/mp2t');
   res.sendFile(filepath);
 }));
@@ -116,7 +122,7 @@ router.get('/:id/:variant/:segment', asyncHandler(async (req, res) => {
   const hlsDir = path.resolve(videoUploadDir, `${video.storageName}.hls`);
   const filepath = path.resolve(hlsDir, req.params.segment);
   if (path.dirname(filepath) !== hlsDir || !fs.existsSync(filepath)) return res.status(404).json({ message: 'Segment unavailable' });
-  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('Cache-Control', 'no-store, private');
   res.type('video/mp2t');
   res.sendFile(filepath);
 }));

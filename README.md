@@ -82,4 +82,8 @@ npm run seed-admin -- --dry-run
 
 Run `npm run seed-admin` to grant the configured email the approved admin role. Existing account names are preserved; a new account is created with the name `Academy Admin`.
 
+### Course content duration
+
+In the admin Courses section, edit a course to set separate access durations for notes and videos and enable the corresponding hide option. Both countdowns start when a student is approved or assigned to that course. When either duration expires, that content type is hidden and its direct content/stream requests are denied. Leaving its hide option disabled preserves access to that content type.
+
 Each Google account has one active browser/device session. Signing in on another device replaces the previous session; the previous browser is signed out on its next API request. The session token is saved in that browser to maintain login across reloads, and is also sent as a bearer token so browsers that block cross-site cookies can still authenticate API requests. Signing in again after deploying this change is required to save the token in an existing browser. Logout invalidates only the session used to log out, so an older browser cannot invalidate a newer login. Sessions expire after seven days. Announcements are stored in the shared MongoDB database and are shown to approved students when they sign in, based on the announcement's course audience.

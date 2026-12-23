@@ -7,6 +7,7 @@ import Video from '../models/Video.js';
 import User from '../models/User.js';
 import { requireAuth, requireApproved } from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
+import { hasCourseContentAccess } from '../middleware/courseContentAccess.js';
 
 const router = Router();
 router.use(
@@ -31,11 +32,17 @@ router.get('/', asyncHandler(async (req, res) => {
         isVisible: true,
         $or: [{ courseId: null }, { courseId: req.user.selectedCourse }],
       };
+  const [canViewNotes, canViewVideos] = isAdmin
+    ? [true, true]
+    : await Promise.all([
+        hasCourseContentAccess(req.user, 'notes'),
+        hasCourseContentAccess(req.user, 'videos'),
+      ]);
   let noteFilter;
-  if (isAdmin) {
-    noteFilter = { isPublished: true };
-  } else if (req.user.selectedCourse) {
-    noteFilter = {
+  let videoFilter;
+  const createContentFilter = () => {
+    if (!req.user.selectedCourse) return null;
+    const filter = {
       courseId: req.user.selectedCourse,
       isPublished: true,
     };
@@ -43,14 +50,20 @@ router.get('/', asyncHandler(async (req, res) => {
       ...(req.user.selectedCourseParts || []),
       ...(req.user.selectedCoursePart ? [req.user.selectedCoursePart] : []),
     ];
-    noteFilter[partIds.length ? '$or' : 'coursePartId'] = partIds.length
+    filter[partIds.length ? '$or' : 'coursePartId'] = partIds.length
       ? [
           { coursePartId: { $in: partIds } },
           { coursePartId: null },
         ]
       : null;
+    return filter;
+  };
+  if (isAdmin) {
+    noteFilter = { isPublished: true };
+    videoFilter = noteFilter;
   } else {
-    noteFilter = null;
+    noteFilter = canViewNotes ? createContentFilter() : null;
+    videoFilter = canViewVideos ? createContentFilter() : null;
   }
 
   const noteQuery = noteFilter
@@ -62,8 +75,8 @@ router.get('/', asyncHandler(async (req, res) => {
 
   const [notes, videos, announcements] = await Promise.all([
     noteQuery,
-    noteFilter
-      ? Video.find(noteFilter).populate('courseId', 'courseName parts')
+    videoFilter
+      ? Video.find(videoFilter).populate('courseId', 'courseName parts')
       : Promise.resolve([]),
     Announcement.find({ ...announcementFilter })
       .populate('courseId', 'courseName')
@@ -82,7 +95,7 @@ router.get('/', asyncHandler(async (req, res) => {
       User.find({ role: 'student' })
         .populate('selectedCourse', 'courseName parts')
         .sort({ createdAt: -1 }),
-      Course.find({ isActive: true }).select('courseName description parts'),
+      Course.find({ isActive: true }).select('courseName description parts durationDays hideContentAfterDuration notesDurationDays hideNotesAfterDuration videosDurationDays hideVideosAfterDuration'),
     ]);
   }
 

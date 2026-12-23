@@ -864,6 +864,32 @@ form {
   grid-column: 1 / -1;
 }
 
+.course-expiry-group,
+.course-duration-help {
+  grid-column: 1 / -1;
+}
+
+.course-expiry-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--brand-border);
+  border-radius: 8px;
+}
+
+.course-expiry-group legend {
+  padding: 0 5px;
+  font-weight: 600;
+}
+
+.course-duration-help {
+  margin: 0;
+}
+
 .video-management-item {
   display: grid;
   gap: 8px;

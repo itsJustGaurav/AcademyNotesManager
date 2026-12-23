@@ -178,13 +178,17 @@ router.delete('/announcements/:id', asyncHandler(async (req,res) => {
 router.patch('/students/:id/status', asyncHandler(async (req,res) => {
   const { status, courseId, coursePartId, coursePartIds } = req.body;
   if (!['approved','rejected','blocked','pending'].includes(status)) return res.status(400).json({message:'Invalid status'});
+  const student = await User.findById(req.params.id);
+  if (!student || student.role !== 'student') return res.status(404).json({message:'Student not found'});
   const setUpdates = { status };
   const addToSet = {};
   let validatedPartIds;
+  let courseChanged = false;
   if (courseId !== undefined) {
     if (!mongoose.isValidObjectId(courseId)) return res.status(400).json({message:'Invalid course'});
     const course = await Course.findById(courseId);
     if (!course) return res.status(400).json({message:'Invalid course'});
+    courseChanged = String(student.selectedCourse || '') !== String(course._id);
     setUpdates.selectedCourse = course._id;
     if (status === 'approved' && course.parts.length && !coursePartId) {
       return res.status(400).json({message:'Select a course part before approval'});
@@ -216,16 +220,20 @@ router.patch('/students/:id/status', asyncHandler(async (req,res) => {
       setUpdates.selectedCoursePart = null;
     }
   } else if (status === 'approved') {
-    const current = await User.findById(req.params.id);
-    if (!current?.selectedCourse) return res.status(400).json({message:'Select a course before approval'});
-    const currentCourse = await Course.findById(current.selectedCourse);
-    if (currentCourse?.parts?.length && !current.selectedCoursePart) {
+    if (!student.selectedCourse) return res.status(400).json({message:'Select a course before approval'});
+    const currentCourse = await Course.findById(student.selectedCourse);
+    if (currentCourse?.parts?.length && !student.selectedCoursePart) {
       return res.status(400).json({message:'Select a course part before approval'});
     }
-    if (current.selectedCoursePart && !current.selectedCourseParts?.length) {
-      addToSet.selectedCourseParts = current.selectedCoursePart;
-      setUpdates.selectedCoursePart = current.selectedCoursePart;
+    if (student.selectedCoursePart && !student.selectedCourseParts?.length) {
+      addToSet.selectedCourseParts = student.selectedCoursePart;
+      setUpdates.selectedCoursePart = student.selectedCoursePart;
     }
+  }
+  if (status === 'approved' && (student.status !== 'approved' || courseChanged || !student.courseAccessStartedAt)) {
+    setUpdates.courseAccessStartedAt = new Date();
+  } else if (courseChanged) {
+    setUpdates.courseAccessStartedAt = null;
   }
   const update = { $set: setUpdates };
   if (Object.keys(addToSet).length) update.$addToSet = addToSet;
@@ -270,11 +278,14 @@ router.patch('/students/:id/course', asyncHandler(async(req,res)=>{
     selectedCoursePart=part._id;
     if(!selectedCourseParts.some(id=>String(id)===String(part._id)))selectedCourseParts.push(part._id);
   }
-  const user=await User.findByIdAndUpdate(req.params.id,{
+  const updates={
     selectedCourse:course._id,
     selectedCoursePart,
     selectedCourseParts
-  },{new:true}).populate('selectedCourse','courseName parts');
+  };
+  if(courseChanged)updates.courseAccessStartedAt=student.status==='approved'?new Date():null;
+  else if(student.status==='approved'&&!student.courseAccessStartedAt)updates.courseAccessStartedAt=new Date();
+  const user=await User.findByIdAndUpdate(req.params.id,updates,{new:true}).populate('selectedCourse','courseName parts');
   if(!user)return res.status(404).json({message:'Student not found'});
   res.json(user);
 }));
@@ -290,9 +301,92 @@ router.post('/courses', asyncHandler(async (req,res) => {
   }
 }));
 router.patch('/courses/:id', asyncHandler(async(req,res)=>{
-  const {courseName,description}=req.body;
+  const {
+    courseName,
+    description,
+    durationDays,
+    hideContentAfterDuration,
+    notesDurationDays,
+    hideNotesAfterDuration,
+    videosDurationDays,
+    hideVideosAfterDuration,
+  } = req.body;
   if(!courseName?.trim())return res.status(400).json({message:'Course name required'});
-  try { const c=await Course.findByIdAndUpdate(req.params.id,{courseName:courseName.trim(),description},{new:true}); if(!c)return res.status(404).json({message:'Course not found'});res.json(c); }
+  const updates={courseName:courseName.trim(),description};
+  const durationFields = ['durationDays', 'notesDurationDays', 'videosDurationDays'];
+  for (const field of durationFields) {
+    if (Object.hasOwn(req.body, field)) {
+      const value = req.body[field];
+      if (value !== null && (!Number.isInteger(value) || value < 1)) {
+        return res.status(400).json({message:'Course durations must be positive whole numbers of days'});
+      }
+      updates[field] = value;
+    }
+  }
+  const hideFields = ['hideContentAfterDuration', 'hideNotesAfterDuration', 'hideVideosAfterDuration'];
+  for (const field of hideFields) {
+    if (Object.hasOwn(req.body, field)) {
+      if (typeof req.body[field] !== 'boolean') {
+        return res.status(400).json({message:'Hide-after-duration settings must be boolean'});
+      }
+      updates[field] = req.body[field];
+    }
+  }
+  const existingCourse=await Course.findById(req.params.id);
+  if(!existingCourse)return res.status(404).json({message:'Course not found'});
+
+  const hasDedicatedSettings = [
+    'notesDurationDays',
+    'hideNotesAfterDuration',
+    'videosDurationDays',
+    'hideVideosAfterDuration',
+  ].some((field) => Object.hasOwn(req.body, field));
+  const hasLegacySettings = ['durationDays', 'hideContentAfterDuration']
+    .some((field) => Object.hasOwn(req.body, field));
+  if (hasLegacySettings && !hasDedicatedSettings) {
+    const legacyDuration = updates.durationDays === undefined ? existingCourse.durationDays : updates.durationDays;
+    const legacyHide = updates.hideContentAfterDuration === undefined
+      ? existingCourse.hideContentAfterDuration
+      : updates.hideContentAfterDuration;
+    updates.notesDurationDays = legacyDuration;
+    updates.hideNotesAfterDuration = legacyHide;
+    updates.videosDurationDays = legacyDuration;
+    updates.hideVideosAfterDuration = legacyHide;
+  }
+
+  const effectiveSettings = [
+    {
+      duration: updates.notesDurationDays !== undefined
+        ? updates.notesDurationDays
+        : existingCourse.notesDurationDays ?? existingCourse.durationDays,
+      hide: updates.hideNotesAfterDuration !== undefined
+        ? updates.hideNotesAfterDuration
+        : existingCourse.hideNotesAfterDuration ?? existingCourse.hideContentAfterDuration,
+    },
+    {
+      duration: updates.videosDurationDays !== undefined
+        ? updates.videosDurationDays
+        : existingCourse.videosDurationDays ?? existingCourse.durationDays,
+      hide: updates.hideVideosAfterDuration !== undefined
+        ? updates.hideVideosAfterDuration
+        : existingCourse.hideVideosAfterDuration ?? existingCourse.hideContentAfterDuration,
+    },
+  ];
+  if (effectiveSettings.some(({hide, duration}) => hide && (!Number.isInteger(duration) || duration < 1))) {
+    return res.status(400).json({message:'Set a positive duration before enabling hide-after-duration'});
+  }
+  try {
+    const c=await Course.findByIdAndUpdate(req.params.id,updates,{new:true,runValidators:true});
+    if(!c)return res.status(404).json({message:'Course not found'});
+    if((c.hideNotesAfterDuration ?? c.hideContentAfterDuration) ||
+       (c.hideVideosAfterDuration ?? c.hideContentAfterDuration)){
+      await User.updateMany(
+        {role:'student',status:'approved',selectedCourse:c._id,$or:[{courseAccessStartedAt:null},{courseAccessStartedAt:{$exists:false}}]},
+        {$set:{courseAccessStartedAt:new Date()}},
+      );
+    }
+    res.json(c);
+  }
   catch(e){if(e.code===11000)return res.status(409).json({message:'Course name already exists'});throw e;}
 }));
 router.post('/courses/:id/parts', asyncHandler(async(req,res)=>{
